@@ -22,7 +22,7 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Simulation Bounds")
 	TObjectPtr<UStaticMeshComponent> editorMesh;	
 	
-	FBox simulationBounds;
+	FBox3f simulationBounds;
 	
 	// Sets default values for this component's properties
 	USimulationBoundsComponent();

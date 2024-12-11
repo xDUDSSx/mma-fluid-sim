@@ -51,7 +51,7 @@ public:
 	float pressureMultiplier = 6.0f;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Fluid Settings")
-	FBox bounds;
+	FBox3f bounds;
 
 	// Sets default values for this actor's properties
 	AFluidParticles();
@@ -66,8 +66,14 @@ public:
 
 	virtual void AsyncPhysicsTickActor(float DeltaTime, float SimTime) override;
 
+private:
+	/// Positions of the particles in local coordinates relative to the actor transform.
+	TArray<FVector3f> positions;
+	TArray<FVector3f> velocities;
+	TArray<float> densities;
+	
 	void UpdateSimulation(float DeltaTime);
-	void ResolveBoundaryCollisions(int32 i, const FVector& boundsCenter, const FVector& boundsExtent);
+	void ResolveBoundaryCollisions(int32 i, const FVector3f& boundsCenter, const FVector3f& boundsExtent);
 
 	void CreateParticles();
 	void UpdateParticles();
@@ -75,18 +81,40 @@ public:
 	static float SmoothingKernel(float dst, float radius);
 	static float SmoothingKernelDerivative(float dst, float radius);
 
-	float CalculateDensity(FVector position);
+	float CalculateDensity(FVector3f position);
 	float CalculatePressure(float density);
 	float CalculateSharedPressure(float density1, float density2);
-	FVector CalculatePressureForce(int32 idx);
+	FVector3f CalculatePressureForce(int32 idx);
 
-	FVector GetRandomDirection();
+	static FVector3f GetRandomDirection();
 
-private:
-	/// Positions of the particles in local coordinates relative to the actor transform.
-	TArray<FVector> positions;
-	TArray<FVector> velocities;
-	TArray<float> densities;
+	void UpdateSpacialLookup(float cellSize);
+	void ForEachNearParticle(FVector3f origin, float cellSize, TFunctionRef<void (int32 i)> body);
+	
+	/// This array holds a pair consisting of a particle index and its cell ID.  
+	TArray<TPair<int32, uint32>> particleCells;
+
+	/// This array holds the starting index of a particle range belonging to a specific cell at the index of the cell ID 
+	/// Iterating over the particleCells array from the starting index until the cell ID of the particle changes allows
+	/// us to find all particle indicies belonging to the cell.
+	TArray<int32> cellParticlesLookup;
+
+	static uint32 getCellIndex(const FIntVector& cellCoords, int32 maxRange);
+	static FIntVector getCellCoords(FVector3f position, float cellSize);
+	static FIntVector floorVector(FVector3f v);
+
+	static inline const FIntVector offsets2D[9] =
+	{
+		FIntVector(-1, 0, 1),
+		FIntVector(0, 0, 1),
+		FIntVector(1, 0, 1),
+		FIntVector(-1, 0, 0),
+		FIntVector(0, 0, 0),
+		FIntVector(1, 0, 0),
+		FIntVector(-1, 0, -1),
+		FIntVector(0, 0, -1),
+		FIntVector(1, 0, -1)
+	};
 
 public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Fluid Settings")

@@ -34,18 +34,19 @@ void USimulationBoundsComponent::BeginPlay() {
 }
 
 void USimulationBoundsComponent::UpdateBounds() {
-	FVector boundsExtent = GetComponentScale() * 50.0f;
-	FVector boundsCenter = GetComponentLocation();
+	FVector3f boundsExtent = FVector3f(GetComponentScale()) * 50.0f;
+	FVector3f boundsCenter = FVector3f(GetComponentLocation());
 
-	FTransform ActorTransform = GetComponentTransform();
-	FVector WorldLocation = ActorTransform.GetLocation();
+	FTransform3f ActorTransform = FTransform3f(GetComponentTransform());
+	FVector3f WorldLocation = ActorTransform.GetLocation();
 
-	simulationBounds = FBox(boundsCenter - boundsExtent, boundsCenter + boundsExtent);
+	simulationBounds = FBox3f(boundsCenter - boundsExtent, boundsCenter + boundsExtent);
 }
 
 void USimulationBoundsComponent::DrawBounds() {
 	if (GetWorld() && drawBounds) {
-		DrawDebugBox(GetWorld(), simulationBounds.GetCenter(), simulationBounds.GetExtent(), FColor::Blue, false, -1.0f,
+		DrawDebugBox(GetWorld(), FVector(simulationBounds.GetCenter()), FVector(simulationBounds.GetExtent()),
+		             FColor::Blue, false, -1.0f,
 		             0, lineThickness);
 	}
 }
