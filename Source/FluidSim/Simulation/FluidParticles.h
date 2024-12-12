@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "HSLColor.h"
+
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "FluidParticles.generated.h"
@@ -20,7 +22,7 @@ class FLUIDSIM_API AFluidParticles : public AActor {
 	GENERATED_BODY()
 
 public:
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Fluid Settings")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Fluid Settings", meta=(ClampMin=0))
 	int particleCount = 400;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Fluid Settings")
@@ -38,10 +40,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Fluid Settings")
 	float particleMass = 1.0f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Fluid Settings")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Fluid Settings", meta=(ClampMin=0.0f, ClampMax=1.0f))
 	float collisionDamping = 0.07f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Fluid Settings")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Fluid Settings", meta=(ClampMin=0.0f))
 	float smoothingRadius = 60.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Fluid Settings")
@@ -52,6 +54,18 @@ public:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Fluid Settings")
 	FBox3f bounds;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Fluid Settings", meta=(ClampMin=0.0f))
+	float boundsFuzziness = 5.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Fluid Settings|Debug")
+	bool visualizeSmoothingRadius = true;
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Fluid Settings|Debug")
+	float minVelocity = FLT_MAX;
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Fluid Settings|Debug")
+	float maxVelocity = FLT_MIN;
 
 	// Sets default values for this actor's properties
 	AFluidParticles();
@@ -71,7 +85,9 @@ private:
 	TArray<FVector3f> positions;
 	TArray<FVector3f> velocities;
 	TArray<float> densities;
-	
+	TArray<FVector3f> predictedPositions;
+	TArray<FVector3f> colors;
+
 	void UpdateSimulation(float DeltaTime);
 	void ResolveBoundaryCollisions(int32 i, const FVector3f& boundsCenter, const FVector3f& boundsExtent);
 
@@ -81,16 +97,17 @@ private:
 	static float SmoothingKernel(float dst, float radius);
 	static float SmoothingKernelDerivative(float dst, float radius);
 
-	float CalculateDensity(FVector3f position);
+	float CalculateDensity(FVector3f position, const TArray<FVector3f>& particlePositions);
 	float CalculatePressure(float density);
 	float CalculateSharedPressure(float density1, float density2);
-	FVector3f CalculatePressureForce(int32 idx);
+	FVector3f CalculatePressureForce(int32 idx, const TArray<FVector3f>& particlePositions);
 
 	static FVector3f GetRandomDirection();
 
-	void UpdateSpacialLookup(float cellSize);
-	void ForEachNearParticle(FVector3f origin, float cellSize, TFunctionRef<void (int32 i)> body);
-	
+	void UpdateSpacialLookup(const TArray<FVector3f>& lookupPositions, float cellSize);
+	void ForEachNearParticle(FVector3f origin, const TArray<FVector3f>& particlePositions, float cellSize,
+	                         TFunctionRef<void (int32 i)> body);
+
 	/// This array holds a pair consisting of a particle index and its cell ID.  
 	TArray<TPair<int32, uint32>> particleCells;
 

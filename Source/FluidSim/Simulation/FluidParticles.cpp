@@ -17,6 +17,7 @@ AFluidParticles::AFluidParticles() {
 	instancedMesh = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("InstancedMesh"));
 	instancedMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	instancedMesh->SetSimulatePhysics(false);
+	instancedMesh->NumCustomDataFloats = 3;
 	RootComponent = instancedMesh;
 
 	// Assign a default sphere mesh (can be overridden in the editor)
@@ -43,6 +44,10 @@ void AFluidParticles::BeginPlay() {
 // Called every frame
 void AFluidParticles::Tick(float DeltaTime) {
 	Super::Tick(DeltaTime);
+
+	if (visualizeSmoothingRadius) {
+		DrawDebugSphere(GetWorld(), FVector(bounds.GetCenter()), smoothingRadius, 16, FColor::Red);
+	}
 }
 
 // Async physics tick, should be fixed and independent of framerate. The tick rate is set in physics settings.
@@ -57,19 +62,26 @@ void AFluidParticles::AsyncPhysicsTickActor(float DeltaTime, float SimTime) {
 }
 
 void AFluidParticles::UpdateSimulation(float DeltaTime) {
-	UpdateSpacialLookup(smoothingRadius);
+	int32 numParticles = positions.Num();
 
-	// Apply gravity and calculate density for each particle
-	ParallelFor(positions.Num(), [&](int32 i) {
+	// Apply gravity and predict positions
+	ParallelFor(numParticles, [&](int32 i) {
 		if (gravityEnabled) {
 			velocities[i] += FVector3f::DownVector * gravity * DeltaTime;
 		}
-		densities[i] = CalculateDensity(positions[i]);
+		predictedPositions[i] = positions[i] + velocities[i] * DeltaTime;
+	});
+
+	UpdateSpacialLookup(predictedPositions, smoothingRadius);
+
+	// Calculate density for each particle
+	ParallelFor(numParticles, [&](int32 i) {
+		densities[i] = CalculateDensity(predictedPositions[i], predictedPositions);
 	});
 
 	// Calculate and apply pressure forces
-	ParallelFor(positions.Num(), [&](int32 i) {
-		FVector3f pressureForce = CalculatePressureForce(i);
+	ParallelFor(numParticles, [&](int32 i) {
+		FVector3f pressureForce = CalculatePressureForce(i, predictedPositions);
 		FVector3f pressureAcceleration = pressureForce / densities[i];
 		velocities[i] += pressureAcceleration * DeltaTime;
 	});
@@ -78,9 +90,19 @@ void AFluidParticles::UpdateSimulation(float DeltaTime) {
 	FVector3f boundsCenter, boundsExtent;
 	bounds.GetCenterAndExtents(boundsCenter, boundsExtent);
 
-	ParallelFor(positions.Num(), [&](int32 i) {
+	ParallelFor(numParticles, [&](int32 i) {
 		positions[i] += velocities[i] * DeltaTime;
 		ResolveBoundaryCollisions(i, boundsCenter, boundsExtent);
+		float velocity = velocities[i].Length();
+		if (velocity < minVelocity)
+			minVelocity = velocity;
+		if (velocity > maxVelocity)
+			maxVelocity = velocity;
+		float mappedVelocity = FMath::GetMappedRangeValueClamped(TRange<float>(0.0f, 600.0f), TRange<float>(0.0f, 1.0f),
+		                                                         velocity);
+		float hue = FMath::Lerp(190.0f, 0.0f, mappedVelocity);
+		auto c = HSLColor::fromHSL(hue, 1.0f, 0.5f).getRGB();
+		colors[i] = FVector3f(c[0], c[1], c[2]);
 	});
 }
 
@@ -91,16 +113,18 @@ void AFluidParticles::ResolveBoundaryCollisions(int32 i, const FVector3f& bounds
 	FVector3f adist = pos.GetAbs();
 	FVector3f aExtent = boundsExtent.GetAbs();
 
+	float randOffset = FMath::FRandRange(0.0f, boundsFuzziness);
+
 	if (adist.X > aExtent.X) {
-		pos.X = aExtent.X * FMath::Sign(pos.X);
+		pos.X = (aExtent.X - randOffset) * FMath::Sign(pos.X);
 		velocities[i].X *= -1 * collisionDamping;
 	}
 	if (adist.Y > aExtent.Y) {
-		pos.Y = aExtent.Y * FMath::Sign(pos.Y);
+		pos.Y = (aExtent.Y - randOffset) * FMath::Sign(pos.Y);
 		velocities[i].Y *= -1 * collisionDamping;
 	}
 	if (adist.Z > aExtent.Z) {
-		pos.Z = aExtent.Z * FMath::Sign(pos.Z);
+		pos.Z = (aExtent.Z - randOffset) * FMath::Sign(pos.Z);
 		velocities[i].Z *= -1 * collisionDamping;
 	}
 }
@@ -110,12 +134,16 @@ void AFluidParticles::CreateParticles() {
 	positions.Empty();
 	positions.Reserve(particleCount);
 
+	predictedPositions.Init(FVector3f::ZeroVector, particleCount);
+
 	velocities.Init(FVector3f::ZeroVector, particleCount);
 
 	densities.Init(0.0f, particleCount);
 
 	particleCells.Init(TPair<int32, uint32>(INT32_MAX, UINT32_MAX), particleCount);
 	cellParticlesLookup.Init(INT32_MAX, particleCount);
+
+	colors.Init(FVector3f::ZeroVector, particleCount);
 
 	instancedMesh->ClearInstances();
 	instancedMesh->PreAllocateInstancesMemory(particleCount);
@@ -134,6 +162,9 @@ void AFluidParticles::CreateParticles() {
 
 void AFluidParticles::UpdateParticles() {
 	for (int32 i = 0; i < positions.Num(); i++) {
+		instancedMesh->SetCustomDataValue(i, 0, colors[i].X);
+		instancedMesh->SetCustomDataValue(i, 1, colors[i].Y);
+		instancedMesh->SetCustomDataValue(i, 2, colors[i].Z);
 		instancedMesh->UpdateInstanceTransform(i,
 		                                       FTransform(FRotator::ZeroRotator, FVector(positions[i]),
 		                                                  FVector(particleSize)),
@@ -147,7 +178,7 @@ void AFluidParticles::UpdateParticles() {
 float AFluidParticles::SmoothingKernel(float dst, float radius) {
 	if (dst >= radius) return 0;
 	float volume = (PI * FMath::Pow(radius, 4)) / 6;
-	return (radius - dst) * (radius - dst) / volume;
+	return ((radius - dst) * (radius - dst)) / volume;
 }
 
 float AFluidParticles::SmoothingKernelDerivative(float dst, float radius) {
@@ -157,11 +188,11 @@ float AFluidParticles::SmoothingKernelDerivative(float dst, float radius) {
 	return (dst - radius) * scale;
 }
 
-float AFluidParticles::CalculateDensity(FVector3f position) {
+float AFluidParticles::CalculateDensity(FVector3f origin, const TArray<FVector3f>& particlePositions) {
 	float density = 0;
-	ForEachNearParticle(position, smoothingRadius, [&](int32 i) {
-		FVector3f p = positions[i];
-		float dst = (p - position).Length();
+	ForEachNearParticle(origin, particlePositions, smoothingRadius, [&](int32 i) {
+		FVector3f p = particlePositions[i];
+		float dst = (p - origin).Length();
 		float influence = SmoothingKernel(dst, smoothingRadius);
 		density += particleMass * influence;
 	});
@@ -178,12 +209,12 @@ float AFluidParticles::CalculateSharedPressure(float density1, float density2) {
 	return (pressure1 + pressure2) / 2;
 }
 
-FVector3f AFluidParticles::CalculatePressureForce(int32 idx) {
-	FVector3f position = positions[idx];
+FVector3f AFluidParticles::CalculatePressureForce(int32 idx, const TArray<FVector3f>& particlePositions) {
+	FVector3f position = particlePositions[idx];
 	FVector3f pressureForce = FVector3f::ZeroVector;
-	ForEachNearParticle(position, smoothingRadius, [&](int32 i) {
+	ForEachNearParticle(position, particlePositions, smoothingRadius, [&](int32 i) {
 		if (i == idx) return;
-		FVector3f diff = positions[i] - position;
+		FVector3f diff = particlePositions[i] - position;
 		FVector3f dir = diff.GetSafeNormal();
 		if (dir == FVector3f::ZeroVector)
 			dir = GetRandomDirection();
@@ -200,20 +231,16 @@ FVector3f AFluidParticles::GetRandomDirection() {
 	                 FMath::FRandRange(-1.0f, 1.0f)).GetSafeNormal();
 }
 
-void AFluidParticles::UpdateSpacialLookup(float cellSize) {
+void AFluidParticles::UpdateSpacialLookup(const TArray<FVector3f>& lookupPositions, float cellSize) {
 	// For each particle we determine what "cell" it is in and save that info into the particleCells array
 	// Each cell is identified by a single uint32 number determined from the hash of its coordinates
-	ParallelFor(positions.Num(), [&](int32 i) {
-		FIntVector cellCoords = getCellCoords(positions[i], cellSize);
-		uint32 cellIndex = getCellIndex(cellCoords, positions.Num());
+	ParallelFor(lookupPositions.Num(), [&](int32 i) {
+		FIntVector cellCoords = getCellCoords(lookupPositions[i], cellSize);
+		uint32 cellIndex = getCellIndex(cellCoords, lookupPositions.Num());
 
 		particleCells[i] = TPair<int32, uint32>(i, cellIndex); // Assign cell to particle
 		cellParticlesLookup[i] = INT32_MAX; // Just to clear the array  
 	});
-
-	// ForEachNearParticle([](int32 i) {
-	// 	UE_LOG(FluidParticles, Log, TEXT("Called for each near with %d"), i);
-	// });
 
 	// Sort the particle cells by the cell ID
 	particleCells.Sort([](const TPair<int32, uint32>& a, const TPair<int32, uint32>& b) {
@@ -221,7 +248,7 @@ void AFluidParticles::UpdateSpacialLookup(float cellSize) {
 	});
 
 	// Fill the cellParticlesLookup array
-	ParallelFor(positions.Num(), [&](int32 i) {
+	ParallelFor(lookupPositions.Num(), [&](int32 i) {
 		uint32 cell = particleCells[i].Value;
 		uint32 prevCell = i == 0 ? UINT32_MAX : particleCells[i - 1].Value;
 		if (cell != prevCell)
@@ -229,7 +256,8 @@ void AFluidParticles::UpdateSpacialLookup(float cellSize) {
 	});
 }
 
-void AFluidParticles::ForEachNearParticle(FVector3f origin, float cellSize, TFunctionRef<void(int32 i)> body) {
+void AFluidParticles::ForEachNearParticle(FVector3f origin, const TArray<FVector3f>& particlePositions, float cellSize,
+                                          TFunctionRef<void(int32 i)> body) {
 	FIntVector originCell = getCellCoords(origin, cellSize);
 
 	// Note: On the GPU we would essentially take this code and inline it everywhere we use it
@@ -237,13 +265,13 @@ void AFluidParticles::ForEachNearParticle(FVector3f origin, float cellSize, TFun
 	// Iterate over all 9 cells in vicinity of the origin // TODO: Will be 27 in 3D
 	for (int k = 0; k < 9; k++) {
 		FIntVector offset = offsets2D[k];
-		uint32 cell = getCellIndex(originCell + offset, positions.Num());
+		uint32 cell = getCellIndex(originCell + offset, particlePositions.Num());
 		int32 cellStartIndex = cellParticlesLookup[cell];
 
 		for (int32 j = cellStartIndex; j < particleCells.Num(); j++) {
 			if (particleCells[j].Value != cell) break; // End loop when the particle cell ID changes
 			int32 particleIdx = particleCells[j].Key;
-			float particleDistance = (positions[particleIdx] - origin).Length();
+			float particleDistance = (particlePositions[particleIdx] - origin).Length();
 			if (particleDistance <= cellSize) {
 				body(particleIdx);
 			}
