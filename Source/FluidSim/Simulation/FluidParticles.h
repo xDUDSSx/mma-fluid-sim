@@ -25,37 +25,37 @@ class FLUIDSIM_API AFluidParticles : public AActor {
 
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Fluid Settings", meta=(ClampMin=0))
-	int particleCount = 100;
+	int particleCount = 400;
 	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Fluid Settings")
-	float particleSize = 0.26f;
+	float particleSize = 0.1f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Fluid Settings")
 	bool scatterRandomly = false;
 	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Fluid Settings")
-	float particleSpacing = 0.1f;
+	float particleSpacing = 0.06f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Fluid Settings")
-	bool gravityEnabled = false;
+	bool gravityEnabled = true;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Fluid Settings")
-	float gravity = 8.0f;
+	float gravity = 9.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Fluid Settings")
 	float particleMass = 1.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Fluid Settings", meta=(ClampMin=0.0f, ClampMax=1.0f))
-	float collisionDamping = 0.1f;
+	float collisionDamping = 0.05f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Fluid Settings", meta=(ClampMin=0.0f))
-	float smoothingRadius = 1.2f;
+	float smoothingRadius = 0.3f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Fluid Settings")
-	float targetDensity = 2.750f;
+	float targetDensity = 30.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Fluid Settings")
-	float pressureMultiplier = 0.5f;
+	float pressureMultiplier = 25.0f;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Fluid Settings")
 	FBox3f bounds;
@@ -64,33 +64,36 @@ public:
 	FBox3f realBounds;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Fluid Settings", meta=(ClampMin=0.0f))
-	float boundsFuzziness = 0.05f;
+	float boundsFuzziness = 0.02f;
 
 	// Debug variables
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Fluid Settings|Debug")
+	bool visualizeSmoothingRadius = false;
 	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Fluid Settings|Debug")
 	FVector3f debugOrigin = FVector3f(0.0f, 0.0f, 0.0f);
-
+	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Fluid Settings|Debug")
 	bool debugSpacialLookup = false;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Fluid Settings|Debug")
 	bool debugDensity = false;
-	
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Fluid Settings|Debug")
-	bool visualizeSmoothingRadius = false;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Fluid Settings|Debug")
-	float densityRange = 1.0f;
+	float densityGridSize = 0.1f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Fluid Settings|Debug")
-	float densityTargetRange = 0.2f;
+	float densityRange = 10.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Fluid Settings|Debug")
+	float densityTargetRange = 2.0f;
 	
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Fluid Settings|Debug")
-	float minVelocity = FLT_MAX;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Fluid Settings|Debug")
+	float minVelocity = 0.0f;
 	
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Fluid Settings|Debug")
-	float maxVelocity = FLT_MIN;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Fluid Settings|Debug")
+	float maxVelocity = 6.0f;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Fluid Settings|Debug")
 	float minDensity = FLT_MAX;
@@ -115,6 +118,8 @@ public:
 	virtual void AsyncPhysicsTickActor(float DeltaTime, float SimTime) override;
 
 private:
+	const float simScale = 100.0f;
+	
 	/// Positions of the particles in local coordinates relative to the actor transform.
 	TArray<FVector3f> positions;
 	TArray<FVector3f> velocities;
@@ -171,8 +176,7 @@ private:
 	void ColorParticleByVelocity(int32 i);
 	void GenerateDensityDebugMesh();
 	void UpdateDensityDebugMesh();
-
-	float densityMeshGridSize = 0.1f;
+	
 	int gridWidth;
 	int gridHeight;
 	TArray<FVector> densityMeshVertices;
