@@ -34,27 +34,27 @@ AFluidParticles::AFluidParticles() {
 	boundsComponent->SetupAttachment(RootComponent);
 
 	// Create density debug mesh
-	densityMesh = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("DensityMesh"));
-	densityMesh->SetupAttachment(RootComponent);
-	densityMesh->SetVisibility(true);
-	densityMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	densityMesh->SetCastShadow(false);
+	if (debugDensity) {
+		densityMesh = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("DensityMesh"));
+		densityMesh->SetupAttachment(RootComponent);
+		densityMesh->SetVisibility(true);
+		densityMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		densityMesh->SetCastShadow(false);
 
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> densityMaterial(
-		TEXT("/Script/Engine.Material'/Game/FluidSim/DensityMaterial.DensityMaterial'"));
-	if (densityMaterial.Succeeded())
-		densityMesh->SetMaterial(0, densityMaterial.Object);
-	else
-		UE_LOG(FluidParticles, Log, TEXT("Failed to find density debug mesh material!"));
+		static ConstructorHelpers::FObjectFinder<UMaterialInterface> densityMaterial(
+			TEXT("/Script/Engine.Material'/Game/FluidSim/DensityMaterial.DensityMaterial'"));
+		if (densityMaterial.Succeeded())
+			densityMesh->SetMaterial(0, densityMaterial.Object);
+		else
+			UE_LOG(FluidParticles, Log, TEXT("Failed to find density debug mesh material!"));
+	}
 }
 
 // Called when the game starts or when spawned
 void AFluidParticles::BeginPlay() {
 	Super::BeginPlay();
 
-	// Get bounds
-	bounds = boundsComponent->simulationBounds;
-
+	UpdateBounds();
 	CreateParticles();
 }
 
@@ -63,7 +63,8 @@ void AFluidParticles::Tick(float DeltaTime) {
 	Super::Tick(DeltaTime);
 
 	if (visualizeSmoothingRadius) {
-		DrawDebugSphere(GetWorld(), FVector(bounds.GetCenter() + debugOrigin), smoothingRadius, 16, FColor::Red);
+		DrawDebugSphere(GetWorld(), FVector((bounds.GetCenter() + debugOrigin) * 100.0f), smoothingRadius, 16,
+		                FColor::Red);
 	}
 }
 
@@ -71,9 +72,7 @@ void AFluidParticles::Tick(float DeltaTime) {
 void AFluidParticles::AsyncPhysicsTickActor(float DeltaTime, float SimTime) {
 	Super::AsyncPhysicsTickActor(DeltaTime, SimTime);
 
-	// Update bounds
-	bounds = boundsComponent->simulationBounds;
-
+	UpdateBounds();
 	UpdateSimulation(DeltaTime);
 	UpdateParticles();
 }
@@ -86,30 +85,22 @@ void AFluidParticles::UpdateSimulation(float DeltaTime) {
 		if (gravityEnabled) {
 			velocities[i] += FVector3f::DownVector * gravity * DeltaTime;
 		}
-		// predictedPositions[i] = positions[i] + velocities[i] * DeltaTime;
+		predictedPositions[i] = positions[i] + velocities[i] * DeltaTime;
 	});
 
-	UpdateSpacialLookup(positions, smoothingRadius);
+	UpdateSpacialLookup(predictedPositions, smoothingRadius);
 
 	// Calculate density for each particle
-	// for (int i = 0; i < numParticles; i++) {
-	// 	densities[i] = CalculateDensity(positions[i], positions);
-	// }
 	ParallelFor(numParticles, [&](int32 i) {
-		densities[i] = CalculateDensity(positions[i], positions);
+		densities[i] = CalculateDensity(predictedPositions[i], predictedPositions);
 	});
 
 	// Calculate and apply pressure forces
-	for (int i = 0; i < numParticles; i++) {
-		FVector3f pressureForce = CalculatePressureForce(i, positions);
+	ParallelFor(numParticles, [&](int32 i) {
+		FVector3f pressureForce = CalculatePressureForce(i, predictedPositions);
 		FVector3f pressureAcceleration = pressureForce / densities[i];
 		velocities[i] += pressureAcceleration * DeltaTime;
-	}
-	// ParallelFor(numParticles, [&](int32 i) {
-	// 	FVector3f pressureForce = CalculatePressureForce(i, positions);
-	// 	FVector3f pressureAcceleration = pressureForce / densities[i];
-	// 	velocities[i] += pressureAcceleration * DeltaTime;
-	// });
+	});
 
 	// Update positions and apply boundary constraints
 	FVector3f boundsCenter, boundsExtent;
@@ -125,7 +116,7 @@ void AFluidParticles::UpdateSimulation(float DeltaTime) {
 	});
 
 	if (debugSpacialLookup) {
-		ForEachNearParticle(debugOrigin, positions, smoothingRadius, [&](int32 i) {
+		ForEachNearParticle(debugOrigin, predictedPositions, smoothingRadius, [&](int32 i) {
 			colors[i] = FVector3f(0.0, 1.0, 0.0);
 		});
 	}
@@ -172,19 +163,35 @@ void AFluidParticles::CreateParticles() {
 	instancedMesh->ClearInstances();
 	instancedMesh->PreAllocateInstancesMemory(particleCount);
 
-	int particlesPerRow = (int)FMath::Sqrt((float)particleCount);
-	int particlesPerCol = (particleCount - 1) / particlesPerRow + 1;
-	float spacing = particleSize * 2 + particleSpacing;
+	if (scatterRandomly) {
+		FVector3f boundsCenter, boundsExtent;
+		bounds.GetCenterAndExtents(boundsCenter, boundsExtent);
 
-	
-	for (int32 i = 0; i < particleCount; ++i) {
-		float x = (i % particlesPerRow - particlesPerRow / 2.0f + 0.5f) * spacing;
-		float y = (i / particlesPerRow - particlesPerCol / 2.0f + 0.5f) * spacing;
-		positions.Emplace(x, 0, y);
-		instancedMesh->AddInstance(FTransform(FRotator::ZeroRotator, FVector(positions[i]), FVector(particleSize)));
+		for (int32 i = 0; i < particleCount; ++i) {
+			FVector3f randPos = FVector3f(
+				FMath::FRandRange(-boundsExtent.X, boundsExtent.X), 0.0f,
+				FMath::FRandRange(-boundsExtent.Z, boundsExtent.Z));
+			positions.Emplace(randPos);
+			instancedMesh->AddInstance(
+				FTransform(FRotator::ZeroRotator, FVector(positions[i]), FVector(particleSize / 100)));
+		}
+	}
+	else {
+		int particlesPerRow = (int)FMath::Sqrt((float)particleCount);
+		int particlesPerCol = (particleCount - 1) / particlesPerRow + 1;
+		float spacing = (particleSize / 100) + 2 * particleSpacing;
+
+		for (int32 i = 0; i < particleCount; ++i) {
+			float x = (i % particlesPerRow - particlesPerRow / 2.0f + 0.5f) * spacing;
+			float y = (i / particlesPerRow - particlesPerCol / 2.0f + 0.5f) * spacing;
+			positions.Emplace(x, 0, y);
+			instancedMesh->AddInstance(FTransform(FRotator::ZeroRotator, FVector(positions[i]),
+			                                      FVector(particleSize / 100)));
+		}
 	}
 
-	GenerateDensityDebugMesh();
+	if (debugDensity)
+		GenerateDensityDebugMesh();
 }
 
 void AFluidParticles::ColorParticleByVelocity(int32 i) {
@@ -193,7 +200,8 @@ void AFluidParticles::ColorParticleByVelocity(int32 i) {
 		minVelocity = velocity;
 	if (velocity > maxVelocity)
 		maxVelocity = velocity;
-	float mappedVelocity = FMath::GetMappedRangeValueClamped(TRange<float>(0.0f, 600.0f), TRange<float>(0.0f, 1.0f),
+	float mappedVelocity = FMath::GetMappedRangeValueClamped(TRange<float>(minVelocity, maxVelocity),
+	                                                         TRange<float>(0.0f, 1.0f),
 	                                                         velocity);
 	float hue = FMath::Lerp(190.0f, 0.0f, mappedVelocity);
 	auto c = HSLColor::fromHSL(hue, 1.0f, 0.5f).getRGB();
@@ -207,15 +215,20 @@ void AFluidParticles::UpdateParticles() {
 		instancedMesh->SetCustomDataValue(i, 2, colors[i].Z);
 		instancedMesh->UpdateInstanceTransform(i,
 		                                       FTransform(FRotator::ZeroRotator, FVector(positions[i]),
-		                                                  FVector(particleSize)),
+		                                                  FVector(particleSize / 100)),
 		                                       false,
 		                                       false,
 		                                       true);
 	}
 	instancedMesh->MarkRenderStateDirty();
 
-	if (densityMesh)
+	if (debugDensity && densityMesh)
 		UpdateDensityDebugMesh();
+}
+
+void AFluidParticles::UpdateBounds() {
+	realBounds = boundsComponent->simulationBounds;
+	bounds = FBox3f(realBounds.Min / 100.0f, realBounds.Max / 100.0f);
 }
 
 float AFluidParticles::SmoothingKernel(float dst, float radius) {
@@ -243,7 +256,7 @@ float AFluidParticles::CalculateDensity(FVector3f origin, const TArray<FVector3f
 }
 
 float AFluidParticles::CalculatePressure(float density) {
-	return (density - targetDensity) * -pressureMultiplier;
+	return (density - targetDensity) * pressureMultiplier;
 }
 
 float AFluidParticles::CalculateSharedPressure(float density1, float density2) {
@@ -347,8 +360,8 @@ void AFluidParticles::GenerateDensityDebugMesh() {
 	TArray<FLinearColor> VertexColors;
 
 	float gridSize = densityMeshGridSize;
-	int gridWidth = bounds.GetSize().X / gridSize;
-	int gridHeight = bounds.GetSize().Z / gridSize;
+	gridWidth = bounds.GetSize().X / gridSize;
+	gridHeight = bounds.GetSize().Z / gridSize;
 
 	for (int32 z = FMath::CeilToInt(-gridHeight / 2.0f); z <= gridHeight / 2.0; z++) {
 		for (int32 x = FMath::CeilToInt(-gridWidth / 2.0f); x <= gridWidth / 2.0; x++) {
@@ -390,9 +403,6 @@ void AFluidParticles::UpdateDensityDebugMesh() {
 		maxDensity = FLT_MIN;
 
 		float gridSize = densityMeshGridSize;
-		int gridWidth = bounds.GetSize().X / gridSize;
-		int gridHeight = bounds.GetSize().Z / gridSize;
-
 		int counter = 0;
 		float densitySum = 0.0f;
 		for (int32 z = FMath::CeilToInt(-gridHeight / 2.0f); z <= gridHeight / 2.0; z++) {
@@ -406,15 +416,29 @@ void AFluidParticles::UpdateDensityDebugMesh() {
 				counter++;
 				float densityDiff = density - targetDensity;
 				float densityDiffAbs = FMath::Abs(densityDiff);
-				float t = FMath::GetMappedRangeValueClamped(TRange<float>(0, densityRange),
-																			TRange<float>(0.0f, 1.0f),
-																			densityDiffAbs);
-				if (densityDiff < 0.0f) {
-					VertexColors.Add(FLinearColor(0, 0, t));	
-				} else {
-					VertexColors.Add(FLinearColor(t, 0, 0));
+
+				FLinearColor color = FLinearColor::Black;
+				if (densityDiffAbs > densityTargetRange) {
+					float t = FMath::GetMappedRangeValueClamped(TRange<float>(densityTargetRange, densityRange),
+					                                            TRange<float>(0.0f, 1.0f),
+					                                            densityDiffAbs);
+					if (densityDiff > 0.0f) {
+						color.R = t;
+					}
+					else {
+						color.B = t;
+					}
 				}
-				
+				else {
+					float t = FMath::GetMappedRangeValueClamped(TRange<float>(0, densityTargetRange),
+					                                            TRange<float>(0.0f, 1.0f),
+					                                            densityDiffAbs);
+					color.R = t;
+					color.G = t;
+					color.B = t;
+				}
+				VertexColors.Add(color);
+
 				// density = FMath::GetMappedRangeValueClamped(TRange<float>(prevMinDensity, prevMaxDensity),
 				//                                             TRange<float>(0.0f, 1.0f),
 				//                                             density);
