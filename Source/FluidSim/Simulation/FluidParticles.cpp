@@ -46,7 +46,7 @@ void AFluidParticles::Tick(float DeltaTime) {
 	Super::Tick(DeltaTime);
 
 	if (visualizeSmoothingRadius) {
-		DrawDebugSphere(GetWorld(), FVector(bounds.GetCenter()), smoothingRadius, 16, FColor::Red);
+		DrawDebugSphere(GetWorld(), FVector(bounds.GetCenter() + debugOrigin), smoothingRadius, 16, FColor::Red);
 	}
 }
 
@@ -93,19 +93,18 @@ void AFluidParticles::UpdateSimulation(float DeltaTime) {
 	ParallelFor(numParticles, [&](int32 i) {
 		positions[i] += velocities[i] * DeltaTime;
 		ResolveBoundaryCollisions(i, boundsCenter, boundsExtent);
-		float velocity = velocities[i].Length();
-		if (velocity < minVelocity)
-			minVelocity = velocity;
-		if (velocity > maxVelocity)
-			maxVelocity = velocity;
-		float mappedVelocity = FMath::GetMappedRangeValueClamped(TRange<float>(0.0f, 600.0f), TRange<float>(0.0f, 1.0f),
-		                                                         velocity);
-		float hue = FMath::Lerp(190.0f, 0.0f, mappedVelocity);
-		auto c = HSLColor::fromHSL(hue, 1.0f, 0.5f).getRGB();
-		colors[i] = FVector3f(c[0], c[1], c[2]);
+		if (debugSpacialLookup)
+			colors[i] = FVector3f(1.0, 0.0, 0.0);
+		else
+			ColorParticleByVelocity(i);
 	});
-}
 
+	if (debugSpacialLookup) {
+		ForEachNearParticle(debugOrigin, predictedPositions, smoothingRadius, [&](int32 i) {
+			colors[i] = FVector3f(0.0, 1.0, 0.0);
+		});
+	}
+}
 
 void AFluidParticles::ResolveBoundaryCollisions(int32 i, const FVector3f& boundsCenter,
                                                 const FVector3f& boundsExtent) {
@@ -158,6 +157,19 @@ void AFluidParticles::CreateParticles() {
 		positions.Emplace(bounds.GetCenter().X + x, bounds.GetCenter().Y, bounds.GetCenter().Z + y);
 		instancedMesh->AddInstance(FTransform(FRotator::ZeroRotator, FVector(positions[i]), FVector(particleSize)));
 	}
+}
+
+void AFluidParticles::ColorParticleByVelocity(int32 i) {
+	float velocity = velocities[i].Length();
+	if (velocity < minVelocity)
+		minVelocity = velocity;
+	if (velocity > maxVelocity)
+		maxVelocity = velocity;
+	float mappedVelocity = FMath::GetMappedRangeValueClamped(TRange<float>(0.0f, 600.0f), TRange<float>(0.0f, 1.0f),
+	                                                         velocity);
+	float hue = FMath::Lerp(190.0f, 0.0f, mappedVelocity);
+	auto c = HSLColor::fromHSL(hue, 1.0f, 0.5f).getRGB();
+	colors[i] = FVector3f(c[0], c[1], c[2]);
 }
 
 void AFluidParticles::UpdateParticles() {

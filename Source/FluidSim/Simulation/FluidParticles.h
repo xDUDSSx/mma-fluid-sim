@@ -58,8 +58,16 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Fluid Settings", meta=(ClampMin=0.0f))
 	float boundsFuzziness = 5.0f;
 
+	// Debug variables
+	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Fluid Settings|Debug")
-	bool visualizeSmoothingRadius = true;
+	FVector3f debugOrigin = FVector3f(0.0f, 0.0f, 0.0f);
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Fluid Settings|Debug")
+	bool debugSpacialLookup = false;
+	
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Fluid Settings|Debug")
+	bool visualizeSmoothingRadius = false;
 	
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Fluid Settings|Debug")
 	float minVelocity = FLT_MAX;
@@ -132,7 +140,9 @@ private:
 		FIntVector(0, 0, -1),
 		FIntVector(1, 0, -1)
 	};
-
+	
+	void ColorParticleByVelocity(int32 i);
+	
 public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Fluid Settings")
 	TObjectPtr<UInstancedStaticMeshComponent> instancedMesh;
