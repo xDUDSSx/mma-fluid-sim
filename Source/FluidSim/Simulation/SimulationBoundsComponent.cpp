@@ -7,7 +7,6 @@ USimulationBoundsComponent::USimulationBoundsComponent() {
 	// It disappears in play mode and is replaced with a dynamically updated DebugBox
 	editorMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("BoundsEditorMesh"));
 	editorMesh->SetupAttachment(this);
-	editorMesh->RegisterComponent();
 	editorMesh->bEditableWhenInherited = false;
 
 	// Set cube mesh

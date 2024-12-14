@@ -5,12 +5,14 @@
 #include "HSLColor.h"
 
 #include "CoreMinimal.h"
+#include "ProceduralMeshComponent.h"
 #include "GameFramework/Actor.h"
 #include "FluidParticles.generated.h"
 
 DECLARE_LOG_CATEGORY_EXTERN(FluidParticles, All, All);
 
 class USimulationBoundsComponent;
+class UProceduralMeshComponent;
 
 /**
  * Fluid simulation actor represented as an instanced static mesh renderer of fluid particles.
@@ -23,10 +25,10 @@ class FLUIDSIM_API AFluidParticles : public AActor {
 
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Fluid Settings", meta=(ClampMin=0))
-	int particleCount = 400;
+	int particleCount = 100;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Fluid Settings")
-	float particleSize = 0.3f;
+	float particleSize = 0.15f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Fluid Settings")
 	float particleSpacing = 34.0f;
@@ -68,12 +70,24 @@ public:
 	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Fluid Settings|Debug")
 	bool visualizeSmoothingRadius = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Fluid Settings|Debug")
+	float densityRange = 0.1f;
 	
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Fluid Settings|Debug")
 	float minVelocity = FLT_MAX;
 	
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Fluid Settings|Debug")
 	float maxVelocity = FLT_MIN;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Fluid Settings|Debug")
+	float minDensity = FLT_MAX;
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Fluid Settings|Debug")
+	float maxDensity = FLT_MIN;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Fluid Settings|Debug")
+	float avgDensity = 0.0f;
 
 	// Sets default values for this actor's properties
 	AFluidParticles();
@@ -142,6 +156,11 @@ private:
 	};
 	
 	void ColorParticleByVelocity(int32 i);
+	void GenerateDensityDebugMesh();
+	void UpdateDensityDebugMesh();
+
+	float densityMeshGridSize = 10.f;
+	TArray<FVector> densityMeshVertices;
 	
 public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Fluid Settings")
@@ -149,4 +168,7 @@ public:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Fluid Settings")
 	TObjectPtr<USimulationBoundsComponent> boundsComponent;
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Fluid Settings")
+	TObjectPtr<UProceduralMeshComponent> densityMesh;
 };
