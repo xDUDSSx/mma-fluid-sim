@@ -57,6 +57,12 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Fluid Settings")
 	float pressureMultiplier = 25.0f;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fluid Settings")
+	float nearPressureMultiplier = 0.5f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fluid Settings")
+	float viscosityStrength = 0.5f;
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Fluid Settings")
 	FBox3f bounds;
 
@@ -111,6 +117,15 @@ protected:
 	// Called when the game starts or when spawned
 	virtual void BeginPlay() override;
 
+	float SmoothingKernelVolumeFactor2D = 0;
+	float SmoothingKernelDerivateiveVolumeFactor2D = 0;
+	float NearSmoothingKernelVolumeFactor2D = 0;
+	float NearSmoothingKernelDerivateVolumeFactor2D = 0;
+
+	float SmoothingKernelVolumeFactor3D = 0;
+	float SmoothingKernelDerivateiveVolumeFactor3D = 0;
+	float NearSmoothingKernelVolumeFactor3D = 0;
+	float NearSmoothingKernelDerivateVolumeFactor3D = 0;
 public:
 	// Called every frame
 	virtual void Tick(float DeltaTime) override;
@@ -123,7 +138,7 @@ private:
 	/// Positions of the particles in local coordinates relative to the actor transform.
 	TArray<FVector3f> positions;
 	TArray<FVector3f> velocities;
-	TArray<float> densities;
+	TArray<FVector2f> densities;
 	TArray<FVector3f> predictedPositions;
 	TArray<FVector3f> colors;
 
@@ -134,19 +149,30 @@ private:
 	void UpdateParticles();
 	void UpdateBounds();
 
-	static float SmoothingKernel(float dst, float radius);
-	static float SmoothingKernelDerivative(float dst, float radius);
+	float SmoothingKernel2D(float dst, float radius) const;
+	float SmoothingKernelDerivative2D(float dst, float radius) const;
 
-	float CalculateDensity(FVector3f position, const TArray<FVector3f>& particlePositions);
-	float CalculatePressure(float density);
-	float CalculateSharedPressure(float density1, float density2);
-	FVector3f CalculatePressureForce(int32 idx, const TArray<FVector3f>& particlePositions);
+	float NearSmoothingKernel2D(float dst, float radius) const;
+	float NearSmoothingKernelDerivative2D(float dst, float radius) const;
+
+	float ViscositySmoothingKernel2D(float dst, float radius) const;
+
+	FVector2f CalculateDensities(FVector3f position, const TArray<FVector3f>& particlePositions) const;
+	
+	float CalculatePressure(float density) const;
+	float CalculateNearPressure(float nearDensity) const;
+	float CalculateSharedPressure(float density1, float density2) const;
+	float CalculateSharedNearPressure(float nearDensity1, float nearDensity2) const;
+
+	FVector3f CalculatePressureForce(int32 idx, const TArray<FVector3f>& particlePositions) const;
+
+	FVector3f CalculateViscosityForce(int32 idx, const TArray<FVector3f>& particlePositions) const;
 
 	static FVector3f GetRandomDirection();
 
 	void UpdateSpacialLookup(const TArray<FVector3f>& lookupPositions, float cellSize);
 	void ForEachNearParticle(FVector3f origin, const TArray<FVector3f>& particlePositions, float cellSize,
-	                         TFunctionRef<void (int32 i)> body);
+	                         TFunctionRef<void (int32 i)> body) const;
 
 	/// This array holds a pair consisting of a particle index and its cell ID.  
 	TArray<TPair<int32, uint32>> particleCells;

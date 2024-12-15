@@ -74,6 +74,12 @@ void AFluidParticles::AsyncPhysicsTickActor(float DeltaTime, float SimTime) {
 	Super::AsyncPhysicsTickActor(DeltaTime, SimTime);
 
 	UpdateBounds();
+
+	SmoothingKernelVolumeFactor2D = 6 / (UE_PI * FMath::Pow(smoothingRadius, 4));
+	SmoothingKernelDerivateiveVolumeFactor2D = 12 / (UE_PI * FMath::Pow(smoothingRadius, 4));
+	NearSmoothingKernelVolumeFactor2D = 10 / (UE_PI * FMath::Pow(smoothingRadius, 5));
+	NearSmoothingKernelDerivateVolumeFactor2D = 30 / (UE_PI * FMath::Pow(smoothingRadius, 5));
+
 	UpdateSimulation(DeltaTime);
 	UpdateParticles();
 }
@@ -81,26 +87,30 @@ void AFluidParticles::AsyncPhysicsTickActor(float DeltaTime, float SimTime) {
 void AFluidParticles::UpdateSimulation(float DeltaTime) {
 	int32 numParticles = positions.Num();
 
+	constexpr float constantTimeStep = 1.f / 120.f;
+
 	// Apply gravity and predict positions
 	ParallelFor(numParticles, [&](int32 i) {
 		if (gravityEnabled) {
 			velocities[i] += FVector3f::DownVector * gravity * DeltaTime;
 		}
-		predictedPositions[i] = positions[i] + velocities[i] * DeltaTime;
+		predictedPositions[i] = positions[i] + velocities[i] * constantTimeStep;
 	});
 
 	UpdateSpacialLookup(predictedPositions, smoothingRadius);
 
 	// Calculate density for each particle
 	ParallelFor(numParticles, [&](int32 i) {
-		densities[i] = CalculateDensity(predictedPositions[i], predictedPositions);
+		densities[i] = CalculateDensities(predictedPositions[i], predictedPositions);
 	});
 
 	// Calculate and apply pressure forces
 	ParallelFor(numParticles, [&](int32 i) {
 		FVector3f pressureForce = CalculatePressureForce(i, predictedPositions);
-		FVector3f pressureAcceleration = pressureForce / densities[i];
+		FVector3f pressureAcceleration = pressureForce / densities[i].X;
 		velocities[i] += pressureAcceleration * DeltaTime;
+
+		velocities[i] += CalculateViscosityForce(i, predictedPositions) * DeltaTime;
 	});
 
 	// Update positions and apply boundary constraints
@@ -133,15 +143,15 @@ void AFluidParticles::ResolveBoundaryCollisions(int32 i, const FVector3f& bounds
 
 	if (adist.X > aExtent.X) {
 		pos.X = (aExtent.X - randOffset) * FMath::Sign(pos.X);
-		velocities[i].X *= -1 * collisionDamping;
+		velocities[i].X *= -collisionDamping;
 	}
 	if (adist.Y > aExtent.Y) {
 		pos.Y = (aExtent.Y - randOffset) * FMath::Sign(pos.Y);
-		velocities[i].Y *= -1 * collisionDamping;
+		velocities[i].Y *= -collisionDamping;
 	}
 	if (adist.Z > aExtent.Z) {
 		pos.Z = (aExtent.Z - randOffset) * FMath::Sign(pos.Z);
-		velocities[i].Z *= -1 * collisionDamping;
+		velocities[i].Z *= -collisionDamping;
 	}
 }
 
@@ -154,7 +164,7 @@ void AFluidParticles::CreateParticles() {
 
 	velocities.Init(FVector3f::ZeroVector, particleCount);
 
-	densities.Init(0.0f, particleCount);
+	densities.Init(FVector2f::ZeroVector, particleCount);
 
 	particleCells.Init(TPair<int32, uint32>(INT32_MAX, UINT32_MAX), particleCount);
 	cellParticlesLookup.Init(INT32_MAX, particleCount);
@@ -225,41 +235,71 @@ void AFluidParticles::UpdateBounds() {
 	bounds = FBox3f(realBounds.Min / simScale, realBounds.Max / simScale);
 }
 
-float AFluidParticles::SmoothingKernel(float dst, float radius) {
-	if (dst >= radius) return 0;
-	float volume = (PI * FMath::Pow(radius, 4)) / 6;
-	return ((radius - dst) * (radius - dst)) / volume;
+float AFluidParticles::ViscositySmoothingKernel2D(float dst, float radius) const {
+	//float volume = UE_PI * FMath::Pow(radius, 8) / 4;
+	float value = FMath::Max(0, radius * radius - dst * dst);
+	return value * value * value;// / volume;
 }
 
-float AFluidParticles::SmoothingKernelDerivative(float dst, float radius) {
+float AFluidParticles::SmoothingKernel2D(float dst, float radius) const {
 	if (dst >= radius) return 0;
-
-	float scale = 12 / (FMath::Pow(radius, 4) * PI);
-	return (dst - radius) * scale;
+	const float diff = (radius - dst);
+	return (diff * diff) * SmoothingKernelVolumeFactor2D;
 }
 
-float AFluidParticles::CalculateDensity(FVector3f origin, const TArray<FVector3f>& particlePositions) {
+float AFluidParticles::SmoothingKernelDerivative2D(float dst, float radius) const {
+	if (dst >= radius) return 0;
+	return (dst - radius) * SmoothingKernelDerivateiveVolumeFactor2D;
+}
+
+float AFluidParticles::NearSmoothingKernel2D(float dst, float radius) const {
+	if (dst >= radius) return 0;
+	const float diff = (radius - dst);
+	return diff * diff * diff * NearSmoothingKernelVolumeFactor2D;
+}
+
+float AFluidParticles::NearSmoothingKernelDerivative2D(float dst, float radius) const {
+	if (dst >= radius) return 0;
+	const float diff = radius - dst;
+	return -diff * diff * NearSmoothingKernelDerivateVolumeFactor2D;
+}
+
+FVector2f AFluidParticles::CalculateDensities(FVector3f origin, const TArray<FVector3f>& particlePositions) const{
 	float density = 0;
+	float nearDensity = 0;
 	ForEachNearParticle(origin, particlePositions, smoothingRadius, [&](int32 i) {
 		FVector3f p = particlePositions[i];
 		float dst = (p - origin).Length();
-		float influence = SmoothingKernel(dst, smoothingRadius);
-		density += particleMass * influence;
+		if (dst > smoothingRadius) return;
+
+		density += particleMass * SmoothingKernel2D(dst, smoothingRadius);
+		nearDensity += particleMass * NearSmoothingKernel2D(dst, smoothingRadius);
 	});
-	return density;
+
+	return FVector2f(density, nearDensity);
 }
 
-float AFluidParticles::CalculatePressure(float density) {
+float AFluidParticles::CalculatePressure(float density) const {
 	return (density - targetDensity) * pressureMultiplier;
 }
 
-float AFluidParticles::CalculateSharedPressure(float density1, float density2) {
+float AFluidParticles::CalculateNearPressure(float nearDensity) const {
+	return nearDensity * nearPressureMultiplier;
+}
+float AFluidParticles::CalculateSharedPressure(float density1, float density2) const {
 	float pressure1 = CalculatePressure(density1);
 	float pressure2 = CalculatePressure(density2);
-	return (pressure1 + pressure2) / 2;
+	return (pressure1 + pressure2) * 0.5f;
 }
 
-FVector3f AFluidParticles::CalculatePressureForce(int32 idx, const TArray<FVector3f>& particlePositions) {
+float AFluidParticles::CalculateSharedNearPressure(float nearDensity1, float nearDensity2) const
+{
+	float pressure1 = CalculateNearPressure(nearDensity1);
+	float pressure2 = CalculateNearPressure(nearDensity2);
+	return (pressure1 + pressure2) * 0.5f;
+}
+
+FVector3f AFluidParticles::CalculatePressureForce(int32 idx, const TArray<FVector3f>& particlePositions) const{
 	FVector3f position = particlePositions[idx];
 	FVector3f pressureForce = FVector3f::ZeroVector;
 	ForEachNearParticle(position, particlePositions, smoothingRadius, [&](int32 i) {
@@ -268,11 +308,32 @@ FVector3f AFluidParticles::CalculatePressureForce(int32 idx, const TArray<FVecto
 		FVector3f dir = diff.GetSafeNormal();
 		if (dir == FVector3f::ZeroVector)
 			dir = GetRandomDirection();
-		float slope = SmoothingKernelDerivative(diff.Length(), smoothingRadius);
-		float density = densities[i];
-		pressureForce += CalculateSharedPressure(density, densities[idx]) * dir * slope * particleMass / density;
+
+		float dst = diff.Length();
+		float densitySlope = SmoothingKernelDerivative2D(dst, smoothingRadius);
+		float nearDensitySlope = NearSmoothingKernelDerivative2D(dst, smoothingRadius);
+
+		FVector2f neighbourDensity = densities[i];
+		FVector2f density = densities[idx];
+		
+		pressureForce += CalculateSharedPressure(neighbourDensity.X, density.X) * dir * densitySlope * particleMass / neighbourDensity.X;
+		pressureForce += CalculateSharedNearPressure(neighbourDensity.Y, density.Y) * dir * nearDensitySlope * particleMass / neighbourDensity.Y;
 	});
 	return pressureForce;
+}
+
+FVector3f AFluidParticles::CalculateViscosityForce(int32 idx, const TArray<FVector3f>& particlePositions) const {
+	FVector3f position = particlePositions[idx];
+	FVector3f viscosityForce = FVector3f::ZeroVector;
+	ForEachNearParticle(position, particlePositions, smoothingRadius, [&](int32 i) {
+		if (i == idx) return;
+		float dst = (position - particlePositions[i]).Length();
+		if (dst == 0 || dst > smoothingRadius) return;
+		float influence = ViscositySmoothingKernel2D(dst, smoothingRadius);
+		viscosityForce += (velocities[i] - velocities[idx]) * influence;
+	});
+
+	return viscosityForce * viscosityStrength;
 }
 
 FVector3f AFluidParticles::GetRandomDirection() {
@@ -307,7 +368,7 @@ void AFluidParticles::UpdateSpacialLookup(const TArray<FVector3f>& lookupPositio
 }
 
 void AFluidParticles::ForEachNearParticle(FVector3f origin, const TArray<FVector3f>& particlePositions, float cellSize,
-                                          TFunctionRef<void(int32 i)> body) {
+                                          TFunctionRef<void(int32 i)> body) const {
 	FIntVector originCell = getCellCoords(origin, cellSize);
 
 	// Note: On the GPU we would essentially take this code and inline it everywhere we use it
@@ -398,7 +459,7 @@ void AFluidParticles::UpdateDensityDebugMesh() {
 	float densitySum = 0.0f;
 	for (int32 z = FMath::CeilToInt(-gridHeight / 2.0f); z <= gridHeight / 2.0; z++) {
 		for (int32 x = FMath::CeilToInt(-gridWidth / 2.0f); x <= gridWidth / 2.0; x++) {
-			float density = CalculateDensity(FVector3f(x * gridSize, 0.0f, z * gridSize), positions);
+			float density = CalculateDensities(FVector3f(x * gridSize, 0.0f, z * gridSize), positions).X;
 			if (density < minDensity)
 				minDensity = density;
 			if (density > maxDensity)
