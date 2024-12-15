@@ -121,11 +121,7 @@ protected:
 	float SmoothingKernelDerivateiveVolumeFactor2D = 0;
 	float NearSmoothingKernelVolumeFactor2D = 0;
 	float NearSmoothingKernelDerivateVolumeFactor2D = 0;
-
-	float SmoothingKernelVolumeFactor3D = 0;
-	float SmoothingKernelDerivateiveVolumeFactor3D = 0;
-	float NearSmoothingKernelVolumeFactor3D = 0;
-	float NearSmoothingKernelDerivateVolumeFactor3D = 0;
+	float ViscositySmoothingKernelVolumeFactor2D = 0;
 public:
 	// Called every frame
 	virtual void Tick(float DeltaTime) override;

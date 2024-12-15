@@ -79,6 +79,7 @@ void AFluidParticles::AsyncPhysicsTickActor(float DeltaTime, float SimTime) {
 	SmoothingKernelDerivateiveVolumeFactor2D = 12 / (UE_PI * FMath::Pow(smoothingRadius, 4));
 	NearSmoothingKernelVolumeFactor2D = 10 / (UE_PI * FMath::Pow(smoothingRadius, 5));
 	NearSmoothingKernelDerivateVolumeFactor2D = 30 / (UE_PI * FMath::Pow(smoothingRadius, 5));
+	ViscositySmoothingKernelVolumeFactor2D = 4.f / UE_PI * FMath::Pow(smoothingRadius, 8);
 
 	UpdateSimulation(DeltaTime);
 	UpdateParticles();
@@ -236,9 +237,8 @@ void AFluidParticles::UpdateBounds() {
 }
 
 float AFluidParticles::ViscositySmoothingKernel2D(float dst, float radius) const {
-	//float volume = UE_PI * FMath::Pow(radius, 8) / 4;
-	float value = FMath::Max(0, radius * radius - dst * dst);
-	return value * value * value;// / volume;
+	float value = radius * radius - dst * dst;
+	return value * value * value * ViscositySmoothingKernelVolumeFactor2D;
 }
 
 float AFluidParticles::SmoothingKernel2D(float dst, float radius) const {
