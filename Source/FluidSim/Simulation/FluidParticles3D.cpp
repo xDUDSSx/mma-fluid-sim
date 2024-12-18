@@ -107,11 +107,11 @@ void AFluidParticles3D::UpdateSimulation(float DeltaTime) {
 
 	// Calculate and apply pressure forces
 	ParallelFor(numParticles, [&](int32 i) {
+		velocities[i] += CalculateViscosityForce(i, predictedPositions) * DeltaTime;
+
 		FVector3f pressureForce = CalculatePressureForce(i, predictedPositions);
 		FVector3f pressureAcceleration = pressureForce / densities[i].X;
 		velocities[i] += pressureAcceleration * DeltaTime;
-
-		velocities[i] += CalculateViscosityForce(i, predictedPositions) * DeltaTime;
 	});
 
 	// Update positions and apply boundary constraints
@@ -144,16 +144,16 @@ void AFluidParticles3D::ResolveBoundaryCollisions(int32 i, const FVector3f& boun
 	//const FVector3f edgeDst = halfSize - adist;
 	float randOffset = FMath::FRandRange(0.0f, boundsFuzziness);
 	
-	if (adist.X > aExtent.X) {
-		pos.X = (aExtent.X - randOffset) * FMath::Sign(pos.X);
+	if (adist.X > aExtent.X - particleSize) {
+		pos.X = (aExtent.X - particleSize) * FMath::Sign(pos.X);
 		velocities[i].X *= -collisionDamping;
 	}
-	if (adist.Y > aExtent.Y) {
-		pos.Y = (aExtent.Y - randOffset) * FMath::Sign(pos.Y);
+	if (adist.Y > aExtent.Y - particleSize) {
+		pos.Y = (aExtent.Y - particleSize) * FMath::Sign(pos.Y);
 		velocities[i].Y *= -collisionDamping;
 	}
-	if (adist.Z > aExtent.Z) {
-		pos.Z = (aExtent.Z - randOffset) * FMath::Sign(pos.Z);
+	if (adist.Z > aExtent.Z - particleSize) {
+		pos.Z = (aExtent.Z - particleSize) * FMath::Sign(pos.Z);
 		velocities[i].Z *= -collisionDamping;
 	}
 
@@ -204,17 +204,39 @@ void AFluidParticles3D::CreateParticles() {
 		}
 	}
 	else {
-		int particlesPerRow = (int)FMath::Sqrt((float)particleCount);
-		int particlesPerCol = (particleCount - 1) / particlesPerRow + 1;
+		//int particlesPerRow = (int)FMath::Sqrt((float)particleCount);
+		int cubeRoot = FMath::CeilToInt(cbrt((float)particleCount));
+		int cubed = cubeRoot * cubeRoot * cubeRoot;
+		int error = particleCount - cubed;
+
+		int particlesPerX = cubeRoot + error;
+		int particlesPerY = cubeRoot;
+		int particlesPerZ = cubeRoot;
 		float spacing = (particleSize / simScale) + 2 * particleSpacing;
 
-		for (int32 i = 0; i < particleCount; ++i) {
-			float x = (i % particlesPerRow - particlesPerRow / 2.0f + 0.5f) * spacing;
-			float y = (i / particlesPerRow - particlesPerCol / 2.0f + 0.5f) * spacing;
-			positions.Emplace(x, FMath::Clamp(y - x, -x, y), y);
-			instancedMesh->AddInstance(FTransform(FRotator::ZeroRotator, FVector(positions[i]),
-			                                      FVector(particleSize / simScale)));
+		int i = 0;
+		float half = cubeRoot / 2;
+		for (int x = 0; x < cubeRoot && i < particleCount; ++x) {
+			for (int y = 0; y < cubeRoot && i < particleCount; ++y) {
+				for (int z = 0; z < cubeRoot && i < particleCount; ++z){
+					float posx = (x - half + 2.5f) * spacing;
+					float posy = (y - half + 2.5f) * spacing;
+					float posz = (z - half + 2.5f) * spacing;
+					positions.Emplace(posx, posy, posz);
+					instancedMesh->AddInstance(FTransform(FRotator::ZeroRotator, FVector(positions[i]),
+						FVector(particleSize / simScale)));
+					++i;
+				}
+			}
 		}
+
+		//for (int32 i = 0; i < particleCount; ++i) {
+		//	float x = (i % particlesPerRow - particlesPerRow / 2.0f + 0.5f) * spacing;
+		//	float y = (i / particlesPerRow - particlesPerCol / 2.0f + 0.5f) * spacing;
+		//	//positions.Emplace(x, , y);
+		//	instancedMesh->AddInstance(FTransform(FRotator::ZeroRotator, FVector(positions[i]),
+		//	                                      FVector(particleSize / simScale)));
+		//}
 	}
 }
 
@@ -388,7 +410,7 @@ void AFluidParticles3D::ForEachNearParticle(FVector3f origin, const TArray<FVect
 
 	// Note: On the GPU we would essentially take this code and inline it everywhere we use it
 	// For now on the CPU using the lambda argument seems fine for low code complexity
-	// Iterate over all 9 cells in vicinity of the origin // TODO: Will be 27 in 3D
+	// Iterate over all 27 cells in vicinity of the origin
 	for (int k = 0; k < 27; k++) {
 		FIntVector offset = offsets3D[k];
 		uint32 cell = getCellIndex(originCell + offset, particlePositions.Num());

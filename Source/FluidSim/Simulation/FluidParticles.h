@@ -27,6 +27,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Fluid Settings", meta=(ClampMin=0))
 	int particleCount = 400;
 	
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fluid Settings", meta = (ClampMin = 0))
+	int borderWallParticleCount = 400;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Fluid Settings")
 	float particleSize = 0.1f;
 
@@ -122,6 +125,9 @@ protected:
 	float NearSmoothingKernelVolumeFactor2D = 0;
 	float NearSmoothingKernelDerivateVolumeFactor2D = 0;
 	float ViscositySmoothingKernelVolumeFactor2D = 0;
+
+	float densityBorderRatio = 0;
+	float repulsionFactor = 1000;
 public:
 	// Called every frame
 	virtual void Tick(float DeltaTime) override;
@@ -135,6 +141,7 @@ private:
 	TArray<FVector3f> positions;
 	TArray<FVector3f> velocities;
 	TArray<FVector2f> densities;
+	TArray<FVector3f> boundaryPositions;
 	TArray<FVector3f> predictedPositions;
 	TArray<FVector3f> colors;
 
