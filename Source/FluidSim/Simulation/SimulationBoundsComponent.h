@@ -26,7 +26,6 @@ public:
 	
 	// Sets default values for this component's properties
 	USimulationBoundsComponent();
-	
 protected:
 	// Called when the game starts
 	virtual void BeginPlay() override;

@@ -144,15 +144,15 @@ void AFluidParticles3D::ResolveBoundaryCollisions(int32 i, const FVector3f& boun
 	//const FVector3f edgeDst = halfSize - adist;
 	float randOffset = FMath::FRandRange(0.0f, boundsFuzziness);
 	
-	if (adist.X > aExtent.X - particleSize) {
+	if (adist.X > aExtent.X - randOffset) {
 		pos.X = (aExtent.X - particleSize) * FMath::Sign(pos.X);
 		velocities[i].X *= -collisionDamping;
 	}
-	if (adist.Y > aExtent.Y - particleSize) {
+	if (adist.Y > aExtent.Y - randOffset) {
 		pos.Y = (aExtent.Y - particleSize) * FMath::Sign(pos.Y);
 		velocities[i].Y *= -collisionDamping;
 	}
-	if (adist.Z > aExtent.Z - particleSize) {
+	if (adist.Z > aExtent.Z - randOffset) {
 		pos.Z = (aExtent.Z - particleSize) * FMath::Sign(pos.Z);
 		velocities[i].Z *= -collisionDamping;
 	}
