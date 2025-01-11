@@ -26,7 +26,7 @@ public:
 	int particleCount = 4000;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fluid Settings")
-	float particleSize = 3.f;
+	float particleRadius = 3.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fluid Settings")
 	float massScalar = 0.5f;
@@ -59,13 +59,19 @@ public:
 	float viscosityStrength = 0.5f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fluid Settings")
+	float boundaryDensity = 300.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fluid Settings")
 	float maxVelocity = 6.f;
 protected:
 	// Called when the game starts or when spawned
 	virtual void BeginPlay() override;
 
-	float simulationScale = 100.f;
+	static constexpr float simulationScale = 100.f;
+	static constexpr float simulationScaleInv = 1.f / simulationScale;
+
 	float particleMassInKg = 1.0f;
+	float particleSize = 0.f;
 
 	float NormalizedSmoothingKernel = 0;
 	float SmoothingKernelVolumeFactor3D = 0;
@@ -117,6 +123,9 @@ private:
 	float CalculateSharedNearPressure(float nearDensity1, float nearDensity2) const;
 
 	FVector3f CalculateParticleForces(int32 idx, const TArray<FVector3f>& particlePositions) const;
+
+	FVector2f ComputeBoundaryDensityContribution(const FVector3f origin) const;
+	void ComputeBoundaryInteractionForce(const FVector3f origin, FVector2f density, FVector3f velocity, FVector3f& pressureForce, FVector3f& viscosityForce) const;
 
 	static FVector3f GetRandomDirection();
 
