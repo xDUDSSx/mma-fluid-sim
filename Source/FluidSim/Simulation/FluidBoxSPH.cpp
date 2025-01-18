@@ -166,9 +166,11 @@ void AFluidBoxSPH::CreateBorderParticles()
     for (auto* obstacle : obstacles)
     {
         FTransform obstacleToWorld = obstacle->GetComponentTransform();
-        FTransform worldToObstacle = obstacleToWorld.Inverse();
-        FBox bbWorld = obstacle->GetStaticMesh()->GetBoundingBox().TransformBy(obstacleToWorld);
-        FBox bb = bbWorld.TransformBy(worldToObstacle);
+        //FTransform worldToObstacle = obstacleToWorld.Inverse();
+        //FBox bbWorld = obstacle->GetStaticMesh()->GetBoundingBox().TransformBy(obstacleToWorld);
+        //FBox bb = bbWorld.TransformBy(worldToObstacle);
+
+        FBox bb = obstacle->GetStaticMesh()->GetBoundingBox();
 
         FVector localCornerX(bb.Max.X, bb.Min.Y, bb.Min.Z);
         FVector localCornerY(bb.Min.X, bb.Max.Y, bb.Min.Z);
