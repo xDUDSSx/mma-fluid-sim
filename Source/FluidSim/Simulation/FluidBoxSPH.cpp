@@ -61,7 +61,7 @@ void AFluidBoxSPH::BeginPlay()
     CreateBorderParticles();
 
     ParticleAddTickInterval = 0.16f;
-    ParticleAddAmount = 169;
+    ParticleAddAmount = 300;
     GetWorldTimerManager().SetTimer(ParticleAddTickTimerHandle, this, &AFluidBoxSPH::ParticleAddTick, ParticleAddTickInterval, true);
 
     auto center = bounds.GetCenter();
