@@ -3,6 +3,7 @@
 #include "FluidBoxSPH.h"
 
 #include "SimulationBoundsComponent.h"
+#include "StaticObstacleComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 
 DEFINE_LOG_CATEGORY(FluidBoxSPH);
@@ -15,7 +16,7 @@ AFluidBoxSPH::AFluidBoxSPH()
     bAsyncPhysicsTickEnabled = true; // Enable async physics tick
 
     // Create the particle instanced static mesh component
-    instancedMesh = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("InstancedMesh"));
+    instancedMesh = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("InstancedParticles"));
     instancedMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     instancedMesh->SetSimulatePhysics(false);
     instancedMesh->NumCustomDataFloats = 3;
@@ -23,7 +24,7 @@ AFluidBoxSPH::AFluidBoxSPH()
     instancedMesh->bRenderCustomDepth = false;
     RootComponent = instancedMesh;
 
-    instancedBorderMesh = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("InstancedBorderMesh"));
+    instancedBorderMesh = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("InstancedBorderParticles"));
     instancedBorderMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     instancedBorderMesh->SetSimulatePhysics(false);
     instancedBorderMesh->NumCustomDataFloats = 3;
@@ -40,14 +41,13 @@ AFluidBoxSPH::AFluidBoxSPH()
     boundsComponent = CreateDefaultSubobject<USimulationBoundsComponent>(TEXT("SimulationBounds"));
     boundsComponent->SetupAttachment(RootComponent);
 
-    //create box in the scene
-    //obstacle = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Obstacle"));
-    //obstacle->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-    //obstacle->SetSimulatePhysics(false);
-    //obstacle->SetupAttachment(RootComponent);
-    //
-    //static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeMesh(TEXT("/Script/Engine.StaticMesh'/Engine/BasicShapes/Cube.Cube'"));
-    //obstacle->SetStaticMesh(CubeMesh.Object);
+    //create scene component as a root for obstacle objects
+    obstacleRootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("ObstaclesRoot"));
+    obstacleRootComponent->SetupAttachment(RootComponent);
+
+    // create scene component for the position of fluid particles emitter draggable in scene
+    fluidEmitterComponent = CreateDefaultSubobject<USceneComponent>(TEXT("FluidParticlesEmitter"));
+    fluidEmitterComponent->SetupAttachment(RootComponent);
 }
 
 // Called when the game starts or when spawned
@@ -55,14 +55,30 @@ void AFluidBoxSPH::BeginPlay()
 {
     Super::BeginPlay();
 
+    activeParticles = 0;
     UpdateBounds();
     CreateParticles();
     CreateBorderParticles();
+
+    ParticleAddTickInterval = 0.15f;
+    ParticleAddAmount = 400;
+    GetWorldTimerManager().SetTimer(ParticleAddTickTimerHandle, this, &AFluidBoxSPH::ParticleAddTick, ParticleAddTickInterval, true);
 
     auto center = bounds.GetCenter();
     auto extend = bounds.GetExtent();
     center.Y -= extend.Y;
     DrawDebugSphere(GetWorld(), FVector(center.X, center.Y, center.Z), smoothingRadius, 16, FColor::Red);
+}
+
+// Called every frame
+void AFluidBoxSPH::Tick(float DeltaTime)
+{
+    Super::Tick(DeltaTime);
+}
+
+void AFluidBoxSPH::ParticleAddTick()
+{
+    GenerateParticles(ParticleAddAmount);
 }
 
 void AFluidBoxSPH::AddBorderWall(FVector3f origin, FVector3f stepU, FVector3f stepV, int32 countU, int32 countV)
@@ -148,27 +164,24 @@ void AFluidBoxSPH::CreateBorderParticles()
     {
         FVector3f min = bounds.Min - actorLocation;
         FVector3f max = bounds.Max - actorLocation;
-
+    
         float xLen = max.X - min.X;
         float yLen = max.Y - min.Y;
         float zLen = max.Z - min.Z;
-
+    
         FVector3f xVec(xLen, 0, 0);
         FVector3f yVec(0, yLen, 0);
         FVector3f zVec(0, 0, zLen);
-
+    
         ParticleBoxWrap(min, xVec, yVec, zVec, false);
     }
 
-    TInlineComponentArray<UStaticMeshComponent*> obstacles;
-    GetComponents(obstacles);
+    TInlineComponentArray<TObjectPtr<UStaticObstacleComponent>> obstacles;
+    GetComponents(obstacles, false);
 
-    for (auto* obstacle : obstacles)
+    for (auto obstacle : obstacles)
     {
         FTransform obstacleToWorld = obstacle->GetComponentTransform();
-        //FTransform worldToObstacle = obstacleToWorld.Inverse();
-        //FBox bbWorld = obstacle->GetStaticMesh()->GetBoundingBox().TransformBy(obstacleToWorld);
-        //FBox bb = bbWorld.TransformBy(worldToObstacle);
 
         FBox bb = obstacle->GetStaticMesh()->GetBoundingBox();
 
@@ -202,24 +215,13 @@ void AFluidBoxSPH::CreateBorderParticles()
     borderParticleCells.Init(TPair<int32, uint32>(INT32_MAX, UINT32_MAX), borderPositions.Num());
     cellBorderParticlesLookup.Init(INT32_MAX, borderPositions.Num());
 
-    SetSpatialLookup(borderPositions, smoothingRadius, borderParticleCells, cellBorderParticlesLookup);
-}
-
-// Called every frame
-void AFluidBoxSPH::Tick(float DeltaTime)
-{
-    Super::Tick(DeltaTime);
+    SetSpatialLookup(borderPositions, borderPositions.Num(), smoothingRadius, borderParticleCells, cellBorderParticlesLookup);
 }
 
 void AFluidBoxSPH::UpdateBounds() {
     particleSize = particleRadius * 2.f;
 
     bounds = boundsComponent->simulationBounds;
-
-    //auto boundsScale = boundsComponent->GetRelativeScale3D();
-    //FVector invScale(1.0 / boundsScale.X, 1.0 / boundsScale.Y, 1.0 / boundsScale.Z);
-    //instancedMesh->SetRelativeScale3D(invScale);
-    //instancedBorderMesh->SetRelativeScale3D(invScale);
 }
 
 // Async physics tick, should be fixed and independent of framerate. The tick rate is set in physics settings.
@@ -235,6 +237,7 @@ void AFluidBoxSPH::AsyncPhysicsTickActor(float DeltaTime, float SimTime) {
     NearSmoothingKernelDerivateVolumeFactor3D = 45 / (UE_PI * FMath::Pow(SmoothingRadiusInMeters, 6));
     ViscositySmoothingKernelVolumeFactor3D = 315.f / (64.f * UE_PI * FMath::Pow(SmoothingRadiusInMeters, 9));
     
+    //GenerateParticles(100);
     UpdateSimulation(DeltaTime, SimTime);
     UpdateParticles();
 }
@@ -262,29 +265,63 @@ void AFluidBoxSPH::CreateParticles() {
 
     float particleScale = particleSize * simulationScaleInv;
     particleMassInKg = CalculateParticleMass(particleScale * massScalar);
-    int cubeRoot = FMath::CeilToInt(cbrt((float)particleCount));
+    int cubeRoot = FMath::CeilToInt(cbrt((float)particleCount / 2));
     float spacing = particleSize + 0.1;
     
-    int i = 0;
-    float half = cubeRoot / 2;
-    //FTransform localToWorld = GetActorTransform();
-    for (int x = 0; x < cubeRoot && i < particleCount; ++x) {
-        for (int y = 0; y < cubeRoot && i < particleCount; ++y) {
-            for (int z = 0; z < cubeRoot && i < particleCount; ++z) {
-                float posx = (x - half) * spacing;
-                float posy = (y - half) * spacing;
-                float posz = (z - half) * spacing;
-                //float posx = (x - half);
-                //float posy = (y - half);
-                //float posz = (z - half);
-                positions.Emplace(posx, posy, posz);
-                instancedMesh->AddInstance(FTransform(FRotator::ZeroRotator, positions[i],
-                    FVector(particleScale)));
-                ++i;
-            }
+    //int i = 0;
+    //float half = cubeRoot / 2;
+    //for (int x = 0; x < cubeRoot && i < particleCount; ++x) {
+    //    for (int y = 0; y < cubeRoot && i < particleCount; ++y) {
+    //        for (int z = 0; z < cubeRoot && i < particleCount; ++z) {
+    //            float posx = (x - half) * spacing;
+    //            float posy = (y - half) * spacing;
+    //            float posz = (z - half) * spacing;
+    //            positions.Emplace(posx, posy, posz);
+    //            instancedMesh->AddInstance(FTransform(FRotator::ZeroRotator, positions[i],
+    //                FVector(particleScale)));
+    //            ++i;
+    //        }
+    //    }
+    //}
+    //
+    //activeParticles = positions.Num();
+}
+
+void AFluidBoxSPH::GenerateParticles(int32 count)
+{
+    int32 newSize = activeParticles + count;
+    int32 diff = count;
+    if (newSize >= particleCount)
+    {
+        diff = particleCount - activeParticles;
+        if (diff == 0)
+        {
+            return;
         }
     }
 
+    int squareRoot = FMath::CeilToInt(sqrt(static_cast<double>(diff)));
+    float particleScale = particleSize * simulationScaleInv;
+    int spacing = particleSize + 0.1;
+    float half = squareRoot * 0.5;
+
+    FVector emitterOriginWorld = fluidEmitterComponent->GetComponentLocation();
+    FVector actorLocation = GetActorLocation();
+
+    int32 i = 0;
+    for (int32 x = 0; x < squareRoot && i < diff; ++x)
+    {
+        for (int32 y = 0; y < squareRoot && i < diff; ++y)
+        {
+            FVector particlePosition((x - half) * spacing, (y - half) * spacing, 0.0);
+            positions.Emplace(particlePosition + emitterOriginWorld - actorLocation);
+            int32 index = activeParticles + i;
+            instancedMesh->AddInstance(FTransform(FRotator::ZeroRotator, positions[index], FVector(particleScale)));
+            ++i;
+        }
+    }
+
+    activeParticles += diff;
 }
 
 float AFluidBoxSPH::CalculateParticleMass(float radiusInMeters)
@@ -297,16 +334,13 @@ void AFluidBoxSPH::UpdateParticles() {
     float particleScale = particleSize * simulationScaleInv;
     particleMassInKg = CalculateParticleMass(particleScale * massScalar);
 
-    for (int32 i = 0; i < positions.Num(); i++) {
+    for (int32 i = 0; i < activeParticles; i++) {
         instancedMesh->SetCustomDataValue(i, 0, colors[i].X);
         instancedMesh->SetCustomDataValue(i, 1, colors[i].Y);
         instancedMesh->SetCustomDataValue(i, 2, colors[i].Z);
         instancedMesh->UpdateInstanceTransform(i,
             FTransform(FRotator::ZeroRotator, FVector(positions[i]),
-                FVector(particleScale)),
-            false,
-            false,
-            true);
+            FVector(particleScale)), false, false, true);
     }
     instancedMesh->MarkRenderStateDirty();
 }
@@ -322,7 +356,7 @@ void AFluidBoxSPH::ColorParticleByVelocity(int32 i) {
 }
 
 void AFluidBoxSPH::UpdateSimulation(float DeltaTime, float SimTime) {
-    int32 numParticles = positions.Num();
+    int32 numParticles = activeParticles;
 
     constexpr float constantTimeStep = 1.f / 120.f;
 
@@ -380,13 +414,13 @@ void AFluidBoxSPH::ResolveBoundaryCollisions(int32 i, const FVector3f& boundsCen
     }
 }
 
-void AFluidBoxSPH::SetSpatialLookup(const TArray<FVector3f>& lookupPositions, float cellSize, TArray<TPair<int32, uint32>>& cells, TArray<int32>& cellLookup)
+void AFluidBoxSPH::SetSpatialLookup(const TArray<FVector3f>& lookupPositions, int32 particleCount, float cellSize, TArray<TPair<int32, uint32>>& cells, TArray<int32>& cellLookup)
 {
     // For each particle we determine what "cell" it is in and save that info into the particleCells array
     // Each cell is identified by a single uint32 number determined from the hash of its coordinates
-    ParallelFor(lookupPositions.Num(), [&cells, &cellLookup, &lookupPositions, cellSize](int32 i) {
+    ParallelFor(particleCount, [&cells, &cellLookup, &lookupPositions, cellSize, particleCount](int32 i) {
         FIntVector cellCoords = getCellCoords(lookupPositions[i], cellSize);
-        uint32 cellIndex = getCellIndex(cellCoords, lookupPositions.Num());
+        uint32 cellIndex = getCellIndex(cellCoords, particleCount);
 
         cells[i] = TPair<int32, uint32>(i, cellIndex); // Assign cell to particle
         cellLookup[i] = INT32_MAX; // Just to clear the array  
@@ -398,7 +432,7 @@ void AFluidBoxSPH::SetSpatialLookup(const TArray<FVector3f>& lookupPositions, fl
     });
 
     // Fill the cellParticlesLookup array
-    ParallelFor(lookupPositions.Num(), [&cells, &cellLookup](int32 i) {
+    ParallelFor(particleCount, [&cells, &cellLookup](int32 i) {
         uint32 cell = cells[i].Value;
         uint32 prevCell = i == 0 ? UINT32_MAX : cells[i - 1].Value;
         if (cell != prevCell)
@@ -407,7 +441,7 @@ void AFluidBoxSPH::SetSpatialLookup(const TArray<FVector3f>& lookupPositions, fl
 }
 
 void AFluidBoxSPH::UpdateSpatialLookup(const TArray<FVector3f>& lookupPositions, float cellSize) {
-    SetSpatialLookup(lookupPositions, cellSize, particleCells, cellParticlesLookup);
+    SetSpatialLookup(lookupPositions, activeParticles, cellSize, particleCells, cellParticlesLookup);
 }
 
 void AFluidBoxSPH::ForEachNearParticle(int32 index, float cellSize, const TArray<FVector3f>& particlePositions,
@@ -421,7 +455,7 @@ void AFluidBoxSPH::ForEachNearParticle(int32 index, float cellSize, const TArray
     // Iterate over all 27 cells in vicinity of the origin
     for (int k = 0; k < 27; k++) {
         FIntVector offset = offsets3D[k];
-        uint32 particlesCell = getCellIndex(originCell + offset, particlePositions.Num());
+        uint32 particlesCell = getCellIndex(originCell + offset, activeParticles);
         uint32 borderParticlesCell = getCellIndex(originCell + offset, borderPositions.Num());
 
         int32 particlesCellStartIndex = cellParticlesLookup[particlesCell];
@@ -478,52 +512,26 @@ float AFluidBoxSPH::ViscositySmoothingKernel3D(float dstInMeters, float radiusIn
 }
 
 float AFluidBoxSPH::SmoothingKernel3D(float dstInMeters, float radiusInMeters) const {
-    if (dstInMeters >= radiusInMeters) return 0;
+    //if (dstInMeters >= radiusInMeters) return 0;
     const float diff = (radiusInMeters - dstInMeters);
     return (diff * diff) * SmoothingKernelVolumeFactor3D;
 }
 
 float AFluidBoxSPH::SmoothingKernelDerivative3D(float dstInMeters, float radiusInMeters) const {
-    if (dstInMeters >= radiusInMeters) return 0;
+    //if (dstInMeters >= radiusInMeters) return 0;
     return (dstInMeters - radiusInMeters) * SmoothingKernelDerivateiveVolumeFactor3D;
 }
 
 float AFluidBoxSPH::NearSmoothingKernel3D(float dstInMeters, float radiusInMeters) const {
-    if (dstInMeters >= radiusInMeters) return 0;
+    //if (dstInMeters >= radiusInMeters) return 0;
     const float diff = (radiusInMeters - dstInMeters);
     return diff * diff * diff * NearSmoothingKernelVolumeFactor3D;
 }
 
 float AFluidBoxSPH::NearSmoothingKernelDerivative3D(float dstInMeters, float radiusInMeters) const {
-    if (dstInMeters >= radiusInMeters) return 0;
+    //if (dstInMeters >= radiusInMeters) return 0;
     const float diff = radiusInMeters - dstInMeters;
     return -diff * diff * NearSmoothingKernelDerivateVolumeFactor3D;
-}
-
-FVector2f AFluidBoxSPH::ComputeBoundaryDensityContribution(FVector3f origin) const
-{
-    FVector3f adist = origin.GetAbs();
-    FVector3f aExtent = bounds.GetExtent().GetAbs();
-
-    FVector2f boundaryDensities(0.f, 0.f);
-
-    constexpr float minValue = 1e-4f;
-    float xDist = FMath::Max(particleRadius + aExtent.X - adist.X, minValue) * simulationScaleInv;
-    float yDist = FMath::Max(particleRadius + aExtent.Y - adist.Y, minValue) * simulationScaleInv;
-    float zDist = FMath::Max(particleRadius + aExtent.Z - adist.Z, minValue) * simulationScaleInv;
-
-    //float xDist = particleRadius + aExtent.X - adist.X * simulationScaleInv;
-    //float yDist = particleRadius + aExtent.Y - adist.Y * simulationScaleInv;
-    //float zDist = particleRadius + aExtent.Z - adist.Z * simulationScaleInv;
-
-    boundaryDensities.X += boundaryDensity * SmoothingKernel3D(xDist, SmoothingRadiusInMeters);
-    //boundaryDensities.Y += boundaryDensity * NearSmoothingKernel3D(xDist, NormalizedSmoothingKernel);
-    boundaryDensities.X += boundaryDensity * SmoothingKernel3D(yDist, SmoothingRadiusInMeters);
-    //boundaryDensities.Y += boundaryDensity * NearSmoothingKernel3D(yDist, NormalizedSmoothingKernel);
-    boundaryDensities.X += boundaryDensity * SmoothingKernel3D(zDist, SmoothingRadiusInMeters);
-    //boundaryDensities.Y += boundaryDensity * NearSmoothingKernel3D(zDist, NormalizedSmoothingKernel);
-
-    return boundaryDensities;
 }
 
 FVector2f AFluidBoxSPH::CalculateDensities(int32 index, const TArray<FVector3f>& particlePositions) const {
@@ -599,107 +607,11 @@ FVector3f AFluidBoxSPH::CalculateParticleForces(int32 idx, const TArray<FVector3
         const float viscosityInfluence = ViscositySmoothingKernel3D(distanceInMeters, SmoothingRadiusInMeters);
 
         pressureForce += pressure * particleMassInKg * densitySlope * dir / boundaryDensity;
-        pressureForce -= nearPressure * particleMassInKg * nearDensitySlope * dir / boundaryDensity;
+        //pressureForce -= nearPressure * particleMassInKg * nearDensitySlope * dir / boundaryDensity;
 
         //viscosityForce += (-velocity) * particleMassInKg * viscosityInfluence / boundaryDensity;
     });
 
-    //ComputeBoundaryInteractionForce(position, density, velocity, pressureForce, viscosityForce);
-
     const FVector3f pressureAcceleration = pressureForce / densities[idx].X;
     return viscosityForce * viscosityStrength + pressureAcceleration;
-}
-
-void AFluidBoxSPH::ComputeBoundaryInteractionForce(const FVector3f origin, FVector2f density, FVector3f velocity, FVector3f& pressureForce, FVector3f& viscosityForce) const
-{
-    FVector3f adist = origin.GetAbs();
-    FVector3f aExtent = bounds.GetExtent().GetAbs();
-
-    FVector2f boundaryDensities(0.f, 0.f);
-
-    constexpr float minValue = 1e-4f;
-    float xDist = FMath::Max(particleRadius + aExtent.X - adist.X, minValue) * simulationScaleInv;
-    float yDist = FMath::Max(particleRadius + aExtent.Y - adist.Y, minValue) * simulationScaleInv;
-    float zDist = FMath::Max(particleRadius + aExtent.Z - adist.Z, minValue) * simulationScaleInv;
-
-    //float xDist = particleRadius + aExtent.X - adist.X * simulationScaleInv;
-    //float yDist = particleRadius + aExtent.Y - adist.Y * simulationScaleInv;
-    //float zDist = particleRadius + aExtent.Z - adist.Z * simulationScaleInv;
-
-
-    const FVector3f normalX(FMath::Sign(origin.X), 0.f, 0.f);
-    const FVector3f normalY(0.f, FMath::Sign(origin.Y), 0.f);
-    const FVector3f normalZ(0.f, 0.f, FMath::Sign(origin.Z));
-
-    FVector2f boundaryDensitiesX(0.f);
-    FVector2f boundaryDensitiesY(0.f);
-    FVector2f boundaryDensitiesZ(0.f);
-
-    boundaryDensitiesX.X += boundaryDensity * SmoothingKernel3D(xDist, SmoothingRadiusInMeters);
-    //boundaryDensitiesX.Y += boundaryDensity * NearSmoothingKernel3D(xDist, NormalizedSmoothingKernel);
-    boundaryDensitiesY.X += boundaryDensity * SmoothingKernel3D(yDist, SmoothingRadiusInMeters);
-    //boundaryDensitiesY.Y += boundaryDensity * NearSmoothingKernel3D(yDist, NormalizedSmoothingKernel);
-    boundaryDensitiesZ.X += boundaryDensity * SmoothingKernel3D(zDist, SmoothingRadiusInMeters);
-    //boundaryDensitiesZ.Y += boundaryDensity * NearSmoothingKernel3D(zDist, NormalizedSmoothingKernel);
-
-    //boundaryDensities = boundaryDensitiesX + boundaryDensitiesY + boundaryDensitiesZ;
-
-    const float pressureX = CalculateSharedPressure(density.X, boundaryDensitiesX.X);
-    //const float nearPressureX = CalculateSharedNearPressure(density.Y, boundaryDensitiesX.Y);
-    const float pressureY = CalculateSharedPressure(density.X, boundaryDensitiesY.X);
-    //const float nearPressureY = CalculateSharedNearPressure(density.Y, boundaryDensitiesY.Y);
-    const float pressureZ = CalculateSharedPressure(density.X, boundaryDensitiesZ.X);
-    //const float nearPressureZ = CalculateSharedNearPressure(density.Y, boundaryDensitiesZ.Y);
-
-    //const float pressure = CalculateSharedPressure(density.X, boundaryDensity);
-    //const float nearPressure = CalculateSharedNearPressure(density.Y, boundaryDensity);
-
-    const float densitySlopeX = SmoothingKernelDerivative3D(xDist, SmoothingRadiusInMeters);
-    //const float nearDensitySlopeX = NearSmoothingKernelDerivative3D(xDist, NormalizedSmoothingKernel);
-    //const float viscosityInfluenceX = ViscositySmoothingKernel3D(xDist, NormalizedSmoothingKernel);
-
-    const float densitySlopeY = SmoothingKernelDerivative3D(yDist, SmoothingRadiusInMeters);
-    //const float nearDensitySlopeY = NearSmoothingKernelDerivative3D(yDist, NormalizedSmoothingKernel);
-    //const float viscosityInfluenceY = ViscositySmoothingKernel3D(yDist, NormalizedSmoothingKernel);
-
-    const float densitySlopeZ = SmoothingKernelDerivative3D(zDist, SmoothingRadiusInMeters);
-    //const float nearDensitySlopeZ = NearSmoothingKernelDerivative3D(zDist, NormalizedSmoothingKernel);
-    //const float viscosityInfluenceZ = ViscositySmoothingKernel3D(zDist, NormalizedSmoothingKernel);
-
-    //const float densityDivConstant = particleMassInKg / boundaryDensity;
-    //const float pressureConstant = pressure * densityDivConstant;
-    //const float nearPressureConstant = nearPressure * particleMassInKg / boundaryDensity;
-
-    constexpr float eps = 1e-7;
-    FVector3f boundaryForce(0.f, 0.f, 0.f);
-    boundaryForce += pressureX * particleMassInKg * densitySlopeX * normalX / boundaryDensity;
-    boundaryForce += pressureY * particleMassInKg * densitySlopeY * normalY / boundaryDensity;
-    boundaryForce += pressureZ * particleMassInKg * densitySlopeZ * normalZ / boundaryDensity;
-
-    //boundaryForce += nearPressure * particleMassInKg * nearDensitySlopeX * normalX / boundaryDensity;
-    //boundaryForce += nearPressure * particleMassInKg * nearDensitySlopeY * normalY / boundaryDensity;
-    //boundaryForce += nearPressure * particleMassInKg * nearDensitySlopeZ * normalZ / boundaryDensity;
-
-    //if (boundaryDensitiesX.X > eps)
-    //	boundaryForce += pressureX * particleMassInKg * densitySlopeX * normalX / (boundaryDensitiesX.X);
-    //if (boundaryDensitiesY.X > eps)
-    //	boundaryForce += pressureY * particleMassInKg * densitySlopeY * normalY / (boundaryDensitiesY.X);
-    //if (boundaryDensitiesZ.X > eps)
-    //	boundaryForce += pressureZ * particleMassInKg * densitySlopeZ * normalZ / (boundaryDensitiesZ.X);
-    //
-    //if (boundaryDensitiesX.Y > eps)
-    //	boundaryForce += nearPressureX * particleMassInKg * nearDensitySlopeX * normalX / boundaryDensitiesX.Y;
-    //if (boundaryDensitiesY.Y > eps)
-    //	boundaryForce += nearPressureY * particleMassInKg * nearDensitySlopeY * normalY / boundaryDensitiesY.Y;
-    //if (boundaryDensitiesZ.Y > eps)
-    //	boundaryForce += nearPressureZ * particleMassInKg * nearDensitySlopeZ * normalZ / boundaryDensitiesZ.Y;
-
-    pressureForce += boundaryForce;
-    //FVector3f boundaryVelocity = boundaryForce / boundaryDensity;
-    //pressureForce -= boundaryVelocity;
-
-    //FVector3f sharedVelocity = -velocity;
-    //viscosityForce += viscosityInfluenceX * densityDivConstant * sharedVelocity;
-    //viscosityForce += viscosityInfluenceY * densityDivConstant * sharedVelocity;
-    //viscosityForce += viscosityInfluenceZ * densityDivConstant * sharedVelocity;
 }

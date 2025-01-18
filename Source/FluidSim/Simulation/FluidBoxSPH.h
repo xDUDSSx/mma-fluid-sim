@@ -22,10 +22,10 @@ public:
     AFluidBoxSPH();
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fluid Settings", meta = (ClampMin = 0))
-    int particleCount = 4000;
+    int particleCount = 16000;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fluid Settings")
-    float particleRadius = 3.f;
+    float particleRadius = 10.f;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fluid Settings")
     float massScalar = 0.5f;
@@ -43,19 +43,19 @@ public:
     float collisionDamping = 0.05f;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fluid Settings", meta = (ClampMin = 0.0f))
-    float smoothingRadius = 10.f;
+    float smoothingRadius = 30.f;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fluid Settings")
-    float targetDensity = 30.0f;
+    float targetDensity = 600.0f;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fluid Settings")
-    float pressureMultiplier = 25.0f;
+    float pressureMultiplier = 80.0f;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fluid Settings")
-    float nearPressureMultiplier = 0.5f;
+    float nearPressureMultiplier = 10.f;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fluid Settings")
-    float viscosityStrength = 0.5f;
+    float viscosityStrength = 10.f;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fluid Settings")
     float boundaryDensity = 300.f;
@@ -66,11 +66,17 @@ protected:
     // Called when the game starts or when spawned
     virtual void BeginPlay() override;
 
+    void ParticleAddTick();
+
     static constexpr float simulationScale = 100.f;
     static constexpr float simulationScaleInv = 1.f / simulationScale;
 
     float particleMassInKg = 1.0f;
     float particleSize = 0.f;
+
+    FTimerHandle ParticleAddTickTimerHandle;
+    float ParticleAddTickInterval;
+    int32 ParticleAddAmount;
 
     float SmoothingRadiusInMeters = 0;
     float SmoothingKernelVolumeFactor3D = 0;
@@ -89,6 +95,8 @@ private:
     TArray<FVector3f> velocityIncrements;
     TArray<FVector2f> densities;
     TArray<FVector3f> colors;
+
+    int32 activeParticles;
 
     /// This array holds a pair consisting of a particle index and its cell ID.  
     TArray<TPair<int32, uint32>> particleCells;
@@ -111,7 +119,7 @@ private:
     void CreateBorderParticles();
     void ParticleBoxWrap(FVector3f min, FVector3f diffX, FVector3f diffY, FVector3f diffZ, bool inside);
     void AddBorderWall(FVector3f origin, FVector3f stepU, FVector3f stepV, int32 countU, int32 countV);
-    //void GenerateParticles();
+    void GenerateParticles(int32 count);
     void UpdateParticles();
     void UpdateBounds();
 
@@ -134,12 +142,9 @@ private:
 
     FVector3f CalculateParticleForces(int32 idx, const TArray<FVector3f>& particlePositions) const;
 
-    FVector2f ComputeBoundaryDensityContribution(const FVector3f origin) const;
-    void ComputeBoundaryInteractionForce(const FVector3f origin, FVector2f density, FVector3f velocity, FVector3f& pressureForce, FVector3f& viscosityForce) const;
-
     static FVector3f GetRandomDirection();
 
-    static void SetSpatialLookup(const TArray<FVector3f>& lookupPositions, float cellSize, TArray<TPair<int32, uint32>>& cells, TArray<int32>& cellLookup);
+    static void SetSpatialLookup(const TArray<FVector3f>& lookupPositions, int32 particleCount, float cellSize, TArray<TPair<int32, uint32>>& cells, TArray<int32>& cellLookup);
 
     void UpdateSpatialLookup(const TArray<FVector3f>& lookupPositions, float cellSize);
     void ForEachNearParticle(int32 index, float cellSize, const TArray<FVector3f>& particlePositions,
@@ -195,4 +200,10 @@ public:
 
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Fluid Settings")
     TObjectPtr<USimulationBoundsComponent> boundsComponent;
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Fluid Settings")
+    TObjectPtr<USceneComponent> obstacleRootComponent;
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Fluid Settings")
+    TObjectPtr<USceneComponent> fluidEmitterComponent;
 };

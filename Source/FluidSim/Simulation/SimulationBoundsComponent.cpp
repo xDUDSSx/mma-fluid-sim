@@ -33,9 +33,6 @@ void USimulationBoundsComponent::BeginPlay() {
 }
 
 void USimulationBoundsComponent::UpdateBounds() {
-	//FVector3f boundsExtent = FVector3f(GetComponentScale()) * 50.0f;
-	//FVector3f boundsCenter = FVector3f(GetComponentLocation());
-
 	FBox bb = editorMesh->GetStaticMesh()->GetBoundingBox();
 	FTransform localToWorld = GetComponentTransform();
 	FVector3f min(localToWorld.TransformPosition(bb.Min));
