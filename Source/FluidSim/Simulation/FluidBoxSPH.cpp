@@ -14,17 +14,14 @@ AFluidBoxSPH::AFluidBoxSPH()
     PrimaryActorTick.bStartWithTickEnabled = true;
     bAsyncPhysicsTickEnabled = true; // Enable async physics tick
 
-    boundsComponent = CreateDefaultSubobject<USimulationBoundsComponent>(TEXT("SimulationBounds"));
-    RootComponent = boundsComponent;
-
     // Create the particle instanced static mesh component
     instancedMesh = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("InstancedMesh"));
     instancedMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     instancedMesh->SetSimulatePhysics(false);
     instancedMesh->NumCustomDataFloats = 3;
-    instancedMesh->SetupAttachment(RootComponent);
     instancedMesh->bSelectable = false;
     instancedMesh->bRenderCustomDepth = false;
+    RootComponent = instancedMesh;
 
     instancedBorderMesh = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("InstancedBorderMesh"));
     instancedBorderMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -39,6 +36,9 @@ AFluidBoxSPH::AFluidBoxSPH()
         TEXT("/Script/Engine.StaticMesh'/Game/FluidSim/particleSphere.particleSphere'"));
     instancedMesh->SetStaticMesh(ParticleMesh.Object);
     instancedBorderMesh->SetStaticMesh(ParticleMesh.Object);
+
+    boundsComponent = CreateDefaultSubobject<USimulationBoundsComponent>(TEXT("SimulationBounds"));
+    boundsComponent->SetupAttachment(RootComponent);
 
     //create box in the scene
     //obstacle = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Obstacle"));
@@ -214,10 +214,10 @@ void AFluidBoxSPH::UpdateBounds() {
 
     bounds = boundsComponent->simulationBounds;
 
-    auto boundsScale = boundsComponent->GetRelativeScale3D();
-    FVector invScale(1.0 / boundsScale.X, 1.0 / boundsScale.Y, 1.0 / boundsScale.Z);
-    instancedMesh->SetRelativeScale3D(invScale);
-    instancedBorderMesh->SetRelativeScale3D(invScale);
+    //auto boundsScale = boundsComponent->GetRelativeScale3D();
+    //FVector invScale(1.0 / boundsScale.X, 1.0 / boundsScale.Y, 1.0 / boundsScale.Z);
+    //instancedMesh->SetRelativeScale3D(invScale);
+    //instancedBorderMesh->SetRelativeScale3D(invScale);
 }
 
 // Async physics tick, should be fixed and independent of framerate. The tick rate is set in physics settings.
