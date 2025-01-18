@@ -61,7 +61,7 @@ void AFluidBoxSPH::BeginPlay()
     CreateBorderParticles();
 
     ParticleAddTickInterval = 0.16f;
-    ParticleAddAmount = 144;
+    ParticleAddAmount = 169;
     GetWorldTimerManager().SetTimer(ParticleAddTickTimerHandle, this, &AFluidBoxSPH::ParticleAddTick, ParticleAddTickInterval, true);
 
     auto center = bounds.GetCenter();
@@ -202,6 +202,7 @@ void AFluidBoxSPH::CreateBorderParticles()
 
         ParticleBoxWrap(min, xVec, yVec, zVec, true);
     }
+
     //float particleScale = particleSize * simulationScaleInv;
     //FVector3f borderColor(0.2f, 1.f, 1.f);
     //for (int32 i = 0; i < borderPositions.Num(); ++i)
@@ -261,29 +262,6 @@ void AFluidBoxSPH::CreateParticles() {
 
     instancedMesh->ClearInstances();
     instancedMesh->PreAllocateInstancesMemory(particleCount);
-
-    float particleScale = particleSize * simulationScaleInv;
-    particleMassInKg = CalculateParticleMass(particleScale * massScalar);
-    int cubeRoot = FMath::CeilToInt(cbrt((float)particleCount / 2));
-    float spacing = particleSize + 0.1;
-    
-    //int i = 0;
-    //float half = cubeRoot / 2;
-    //for (int x = 0; x < cubeRoot && i < particleCount; ++x) {
-    //    for (int y = 0; y < cubeRoot && i < particleCount; ++y) {
-    //        for (int z = 0; z < cubeRoot && i < particleCount; ++z) {
-    //            float posx = (x - half) * spacing;
-    //            float posy = (y - half) * spacing;
-    //            float posz = (z - half) * spacing;
-    //            positions.Emplace(posx, posy, posz);
-    //            instancedMesh->AddInstance(FTransform(FRotator::ZeroRotator, positions[i],
-    //                FVector(particleScale)));
-    //            ++i;
-    //        }
-    //    }
-    //}
-    //
-    //activeParticles = positions.Num();
 }
 
 void AFluidBoxSPH::GenerateParticles(int32 count)
@@ -355,7 +333,7 @@ void AFluidBoxSPH::ColorParticleByVelocity(int32 i) {
 }
 
 void AFluidBoxSPH::UpdateSimulation(float DeltaTime, float SimTime) {
-    int32 numParticles = activeParticles;
+    int32 numParticles = activeParticles;   
 
     // Apply gravity and predict positions
     ParallelFor(numParticles, [&](int32 i) {
@@ -386,29 +364,8 @@ void AFluidBoxSPH::UpdateSimulation(float DeltaTime, float SimTime) {
         velocities[i] += velocityIncrements[i];
         FVector3f posDelta = velocities[i] * simulationScale * DeltaTime;
         positions[i] += FVector(posDelta);
-        //ResolveBoundaryCollisions(i, boundsCenter, boundsExtent);
         ColorParticleByVelocity(i);
     });
-}
-
-void AFluidBoxSPH::ResolveBoundaryCollisions(int32 i, const FVector3f& boundsCenter,
-    const FVector3f& boundsExtent) {
-    FVector& pos = positions[i];
-    FVector adist = pos.GetAbs();
-    FVector aExtent(boundsExtent.GetAbs());
-
-    if (adist.X > aExtent.X - particleSize) {
-        pos.X = (aExtent.X - particleSize) * FMath::Sign(pos.X);
-        velocities[i].X *= collisionDamping;
-    }
-    if (adist.Y > aExtent.Y - particleSize) {
-        pos.Y = (aExtent.Y - particleSize) * FMath::Sign(pos.Y);
-        velocities[i].Y *= collisionDamping;
-    }
-    if (adist.Z > aExtent.Z - particleSize) {
-        pos.Z = (aExtent.Z - particleSize) * FMath::Sign(pos.Z);
-        velocities[i].Z *= collisionDamping;
-    }
 }
 
 void AFluidBoxSPH::SetSpatialLookup(const TArray<FVector3f>& lookupPositions, int32 particleCount, float cellSize, TArray<TPair<int32, uint32>>& cells, TArray<int32>& cellLookup)
@@ -595,8 +552,6 @@ FVector3f AFluidBoxSPH::CalculateParticleForces(int32 idx, const TArray<FVector3
     }, [&](int32 i, FVector3f dir, float dst) {
         FVector2f boundaryDensities(0.f);
         const float distanceInMeters = dst * simulationScaleInv;
-        //boundaryDensities.X = boundaryDensity * SmoothingKernel3D(distanceInMeters, SmoothingRadiusInMeters);
-        //boundaryDensities.Y = boundaryDensity * NearSmoothingKernel3D(distanceInMeters, SmoothingRadiusInMeters);
         
         const float pressure = CalculateSharedPressure(density.X, boundaryDensity);
         const float nearPressure = CalculateSharedNearPressure(density.Y, boundaryDensity);

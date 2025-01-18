@@ -30,35 +30,29 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fluid Settings")
     float massScalar = 0.5f;
 
-    //UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fluid Settings")
-    //bool scatterRandomly = false;
-
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fluid Settings")
     bool gravityEnabled = true;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fluid Settings")
     float gravity = 9.8f;
 
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fluid Settings", meta = (ClampMin = 0.0f, ClampMax = 1.0f))
-    float collisionDamping = 0.05f;
-
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fluid Settings", meta = (ClampMin = 0.0f))
-    float smoothingRadius = 30.f;
+    float smoothingRadius = 40.f;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fluid Settings")
-    float targetDensity = 600.0f;
+    float targetDensity = 500.0f;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fluid Settings")
-    float pressureMultiplier = 80.0f;
+    float pressureMultiplier = 50.0f;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fluid Settings")
-    float nearPressureMultiplier = 10.f;
+    float nearPressureMultiplier = 2.f;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fluid Settings")
-    float viscosityStrength = 10.f;
+    float viscosityStrength = 0.1f;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fluid Settings")
-    float boundaryDensity = 300.f;
+    float boundaryDensity = 150.f;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fluid Settings")
     float maxVelocity = 6.f;
@@ -113,8 +107,7 @@ private:
     TArray<int32> cellBorderParticlesLookup;
 
     void UpdateSimulation(float DeltaTime, float SimTime);
-    void ResolveBoundaryCollisions(int32 i, const FVector3f& boundsCenter, const FVector3f& boundsExtent);
-
+    
     void CreateParticles();
     void CreateBorderParticles();
     void ParticleBoxWrap(FVector3f min, FVector3f diffX, FVector3f diffY, FVector3f diffZ, bool inside);
