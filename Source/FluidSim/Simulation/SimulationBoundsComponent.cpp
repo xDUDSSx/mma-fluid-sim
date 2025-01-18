@@ -33,13 +33,12 @@ void USimulationBoundsComponent::BeginPlay() {
 }
 
 void USimulationBoundsComponent::UpdateBounds() {
-	FVector3f boundsExtent = FVector3f(GetComponentScale()) * 50.0f;
-	FVector3f boundsCenter = FVector3f(GetComponentLocation());
+	FBox bb = editorMesh->GetStaticMesh()->GetBoundingBox();
+	FTransform localToWorld = GetComponentTransform();
+	FVector3f min(localToWorld.TransformPosition(bb.Min));
+	FVector3f max(localToWorld.TransformPosition(bb.Max));
 
-	FTransform3f ActorTransform = FTransform3f(GetComponentTransform());
-	FVector3f WorldLocation = ActorTransform.GetLocation();
-
-	simulationBounds = FBox3f(boundsCenter - boundsExtent, boundsCenter + boundsExtent);
+	simulationBounds = FBox3f(min, max);
 }
 
 void USimulationBoundsComponent::DrawBounds() {
